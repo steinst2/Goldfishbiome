@@ -71,6 +71,26 @@ details summary{cursor:pointer;font-weight:600}
 .banner{background:linear-gradient(0deg,transparent,transparent),var(--accent);color:var(--accent-ink);border-radius:16px;padding:18px 20px}
 .banner h2{font-size:30px}
 ol.deb{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.term{background:none;border:0;padding:0;color:inherit;font:inherit;text-decoration:underline dotted var(--gold) 2px;text-underline-offset:3px;cursor:help}
+dialog.vocab{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:16px;padding:20px;max-width:min(420px,90vw);display:flex;flex-direction:column;gap:10px}
+dialog.vocab:not([open]){display:none}
+dialog.vocab::backdrop{background:rgba(0,0,0,.6)}
+.web{display:flex;flex-direction:column;gap:8px}
+.lvl{display:grid;grid-template-columns:150px minmax(0,1fr);gap:10px;align-items:center;border-top:1px solid var(--line);padding-top:8px}
+@media (max-width:520px){.lvl{grid-template-columns:minmax(0,1fr)}}
+.lvlname{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--panel-2);border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:14px;transition:opacity .3s}
+.chip.gone{opacity:.45;text-decoration:line-through;color:var(--bad)}
+.chip.absent{display:none}
+.chip.new{border-color:var(--accent);color:var(--accent)}
+.chip.boom{border-color:var(--good);color:var(--good);font-weight:700}
+.chip.risk{border-color:var(--gold);color:var(--gold)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.story{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.story .card{gap:8px}
+.story .note{background:var(--panel-2);border-radius:10px;padding:8px 10px;font-size:14px}
+.story .note b{display:block;font-size:12px;color:var(--accent);letter-spacing:.04em}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 </style>
 </head>
@@ -159,6 +179,120 @@ const SRC={
  6:["The Waterline: Lake Mead water level","https://the-waterline.com/reservoir/lake-mead"],
  7:["NASA Earth Observatory: The shrinking Aral Sea","https://science.nasa.gov/earth/earth-observatory/world-of-change/aral-sea/"]
 };
+/* second question version per stop; the page alternates versions every 90 minutes so answers don't carry from block to block */
+const V2={
+ 1:{q:"About 45% of the Saginaw Bay watershed is farmland. Why does that matter for the bay?",opts:["Farms pump clean water into the bay","Fertilizer runoff adds phosphorus that feeds algae blooms","Farm animals eat the algae","Farmland makes the bay saltier"],ans:1,hint:"Think about what fertilizer is for.",why:"Phosphorus that helps crops grow also feeds algae. Goldfish waste adds even more nutrients to the same water.",gold:44,silver:15},
+ 2:{q:"Goldfish here nearly died off in the 1970s from pollution, then came back as the water got cleaner. What kind of limiting factor was the pollution?",opts:["Density-dependent: it only mattered when the harbour was crowded","Density-independent: it hit the fish no matter how many there were","Biotic: it came from another living thing","Not a limiting factor at all"],ans:1,hint:"Did the pollution care how crowded the harbour was?",why:"Pollution is an abiotic limit that hits every fish. Once it was cleaned up, the population could grow again.",gold:67,silver:29},
+ 3:{q:"Why did engineers reverse the Chicago River in 1900?",opts:["To help fish migrate north","To make Lake Michigan bigger","To send the city's sewage away from Lake Michigan, its drinking water","To stop invasive carp"],ans:2,hint:"Where does Chicago get its drinking water?",why:"Solving one problem created another. The canal joined two watersheds, and now invasive carp can swim toward the Great Lakes.",gold:72,silver:38},
+ 4:{q:"What uses up the oxygen in the Gulf's bottom water?",opts:["Goldfish breathing","Salt reacting with the water","Hurricanes stirring the water","Decomposers breaking down dead algae"],ans:3,hint:"What happens after an algae bloom dies and sinks?",why:"Farm nutrients feed huge algae blooms. When the algae die and sink, decomposers use up the oxygen, and fish can't survive. The trail south ends here.",gold:91,silver:23},
+ 5:{q:"Goldfish waste adds nutrients to Lake Tahoe. What could that do to the lake's famously clear water?",opts:["Feed algae that make the water cloudier","Make it clearer by feeding fish that eat algae","Make the water saltier","Nothing. The lake is too big"],ans:0,hint:"What did extra nutrients do in Saginaw Bay?",why:"Extra nutrients feed algae, and algae cloud the water. Scientists worry goldfish could undo years of work keeping Tahoe clear.",gold:68,silver:34},
+ 6:{q:"Lake Mead keeps shrinking. Which of these is a density-dependent limit on its fish?",opts:["A summer heat wave","A flash flood","More fish competing for the same food and space","A drought year"],ans:2,hint:"Which one gets stronger when the fish are crowded?",why:"As the lake shrinks, fish crowd together. Competition gets stronger as crowding grows, which makes it density-dependent.",gold:98,silver:21},
+ 7:{q:"When people took the rivers away from the Aral Sea, what happened to its food web?",opts:["It got more complex as new species moved in","Nothing changed","Only the plants changed","It got simpler: fish vanished first, then the birds that ate them"],ans:3,hint:"Retrogression means an ecosystem losing complexity.",why:"That's retrogression: an ecosystem losing species and links instead of gaining them. The dry seabed is now a new desert, the Aralkum.",gold:57,silver:84}
+};
+Object.keys(V2).forEach(k=>{const v=V2[k];CODEMAP[v.gold]={stop:+k,pts:2,kind:"gold"};CODEMAP[v.silver]={stop:+k,pts:1,kind:"silver"};});
+function versionNow(){const d=new Date();return (Math.floor((d.getHours()*60+d.getMinutes())/90)+Math.floor(d.getTime()/864e5))%2;}
+function questionFor(n){const s=STOPS[n-1];return versionNow()===1?Object.assign({},s,V2[n]):s;}
+
+/* simplified food webs. lv: 0 producers … 3 top predators. in = stage it arrives, out = stage it disappears, boom = stage it explodes, risk = stage it becomes endangered */
+const WEBS={
+ 1:{stages:["Healthy bay","Too many nutrients","Algae bloom, low oxygen"],sp:[{n:"Walleye",lv:3,out:2},{n:"Yellow perch",lv:2,out:2},{n:"Goldfish",lv:2,in:1},{n:"Mayfly larvae",lv:1,out:1},{n:"Zooplankton",lv:1,out:2},{n:"Algae",lv:0,boom:1},{n:"Wetland plants",lv:0,out:2}]},
+ 2:{stages:["Before goldfish","Goldfish arrive","Goldfish take over"],sp:[{n:"Northern pike",lv:3},{n:"Largemouth bass",lv:3},{n:"Native minnows",lv:2,out:2},{n:"Goldfish",lv:2,in:1,boom:2},{n:"Aquatic insects",lv:1},{n:"Underwater plants",lv:0,out:2}]},
+ 3:{stages:["Before the canal","Canal opens","Invasive carp arrive"],sp:[{n:"Walleye",lv:3},{n:"Native shiners",lv:2},{n:"Native plankton eaters",lv:1,out:2},{n:"Silver carp",lv:1,in:2,boom:2},{n:"Mussels",lv:1},{n:"Plankton",lv:0}]},
+ 4:{stages:["Healthy Gulf","Giant algae bloom","Dead zone"],sp:[{n:"Red snapper",lv:3,out:2},{n:"Shrimp",lv:2,out:2},{n:"Worms and clams",lv:1,out:2},{n:"Algae",lv:0,boom:1},{n:"Decomposer bacteria",lv:0,boom:2}]},
+ 5:{stages:["Before Derby Dam","River diverted","Pyramid Lake drops 80+ ft"],sp:[{n:"White pelicans",lv:3},{n:"Cutthroat trout",lv:3,out:2},{n:"Cui-ui",lv:2,risk:2},{n:"Tui chub",lv:2},{n:"Aquatic insects",lv:1},{n:"Algae",lv:0}]},
+ 6:{stages:["Full lake","Water drops","Lowest level ever"],sp:[{n:"Striped bass",lv:3},{n:"Bluegill",lv:2},{n:"Razorback sucker",lv:2,risk:1},{n:"Quagga mussels",lv:1,in:1},{n:"Plankton",lv:0},{n:"Shoreline plants",lv:0,out:2}]},
+ 7:{stages:["1960: healthy sea","1980s: rivers diverted","Today: Aralkum desert"],sp:[{n:"Pelicans and herons",lv:3,out:2},{n:"Sturgeon",lv:3,out:1},{n:"Carp and bream",lv:2,out:2},{n:"Brine shrimp",lv:1,in:2},{n:"Wetland reeds",lv:0,out:2},{n:"Saxaul shrubs",lv:0,in:2}]}
+};
+const LEVELS=["Producers","Primary consumers","Secondary consumers","Top predators"];
+
+/* tap-for-definition vocab */
+const PIC={
+ J:'<svg viewBox="0 0 120 70" width="120" height="70" aria-hidden="true"><path d="M8 62H114M8 62V6" stroke="#a3bfd2" fill="none"/><path d="M10 60C60 58 85 50 110 8" stroke="#f4893a" stroke-width="3" fill="none"/></svg>',
+ S:'<svg viewBox="0 0 120 70" width="120" height="70" aria-hidden="true"><path d="M8 62H114M8 62V6" stroke="#a3bfd2" fill="none"/><path d="M8 16H114" stroke="#ffcc4d" stroke-dasharray="4 4" fill="none"/><path d="M10 60C45 58 50 20 80 17S108 16 112 16" stroke="#f4893a" stroke-width="3" fill="none"/></svg>',
+ DD:'<svg viewBox="0 0 120 70" width="120" height="70" aria-hidden="true"><rect x="4" y="8" width="50" height="54" rx="6" fill="none" stroke="#a3bfd2"/><rect x="66" y="8" width="50" height="54" rx="6" fill="none" stroke="#a3bfd2"/><g fill="#f4893a"><circle cx="22" cy="30" r="4"/><circle cx="36" cy="44" r="4"/></g><g fill="#f4893a"><circle cx="76" cy="20" r="4"/><circle cx="88" cy="22" r="4"/><circle cx="100" cy="20" r="4"/><circle cx="78" cy="34" r="4"/><circle cx="92" cy="36" r="4"/><circle cx="106" cy="34" r="4"/><circle cx="80" cy="50" r="4"/><circle cx="94" cy="50" r="4"/><circle cx="106" cy="50" r="4"/></g></svg>',
+ DI:'<svg viewBox="0 0 120 70" width="120" height="70" aria-hidden="true"><rect x="4" y="8" width="50" height="54" rx="6" fill="none" stroke="#a3bfd2"/><rect x="66" y="8" width="50" height="54" rx="6" fill="none" stroke="#a3bfd2"/><path d="M30 2L22 20h8l-6 16" stroke="#ffcc4d" stroke-width="3" fill="none"/><path d="M92 2L84 20h8l-6 16" stroke="#ffcc4d" stroke-width="3" fill="none"/><g fill="#f4893a"><circle cx="18" cy="50" r="4"/><circle cx="76" cy="50" r="4"/><circle cx="92" cy="50" r="4"/><circle cx="106" cy="50" r="4"/></g></svg>'
+};
+const TERMS=[
+ ["carrying capacity","The most individuals of a species that a habitat can support over time.","S"],
+ ["limiting factors","Anything that holds a population back, like food, space, predators, salt or cold.",null],
+ ["limiting factor","Anything that holds a population back, like food, space, predators, salt or cold.",null],
+ ["density-independent","A limit that hits a population the same way no matter how crowded it is, like a storm, drought or salt.","DI"],
+ ["density-dependent","A limit that gets stronger as a population gets more crowded, like competition, predation or disease.","DD"],
+ ["exponential growth","Growth that keeps speeding up when resources are unlimited. It makes a J-shaped curve.","J"],
+ ["logistic growth","Growth that speeds up, then slows and levels off at the carrying capacity. It makes an S-shaped curve.","S"],
+ ["abiotic","A nonliving part of an ecosystem: water, temperature, salt, oxygen, sunlight.",null],
+ ["biotic","A living part of an ecosystem: plants, animals, bacteria, fungi.",null],
+ ["niche","An organism's role: what it eats, where it lives and what it needs to survive.",null],
+ ["retrogression","An ecosystem losing species and links and becoming simpler. The opposite direction from succession.",null],
+ ["desertification","Land turning into desert, often because of drought plus overgrazing, cutting trees or taking water.",null],
+ ["invasive","A species brought into a new place where it spreads and harms the native species.",null],
+ ["food web","All the feeding links in an ecosystem: who eats whom.",null],
+ ["decomposers","Bacteria and fungi that break down dead things and recycle their nutrients. They use oxygen while they work.",null],
+ ["watershed","All the land that drains into one river, lake or bay.",null],
+ ["competition","When organisms need the same limited resource, like food or space.",null],
+ ["predation","When one animal hunts and eats another.",null]
+];
+const TERM_RE=new RegExp("\\b("+TERMS.map(t=>t[0].replace(/[-]/g,"\\-")).sort((a,b)=>b.length-a.length).join("|")+")\\b","gi");
+let vocabDlg=null;
+function showTerm(key){
+  const t=TERMS.find(x=>x[0]===key.toLowerCase())||TERMS.find(x=>key.toLowerCase().startsWith(x[0]));if(!t)return;
+  if(!vocabDlg){vocabDlg=el("dialog",{class:"vocab"});document.body.append(vocabDlg);vocabDlg.addEventListener("click",e=>{if(e.target===vocabDlg)vocabDlg.close();});}
+  const pic=el("div",{});if(t[2])pic.innerHTML=PIC[t[2]];
+  vocabDlg.replaceChildren(el("div",{class:"eyebrow",text:"Vocab"}),el("h2",{style:"font-size:26px",text:t[0]}),el("p",{text:t[1]}),pic,el("button",{class:"btn",type:"button",text:"Got it",onclick:()=>vocabDlg.close()}));
+  try{vocabDlg.showModal();}catch(e){vocabDlg.setAttribute("open","");}
+}
+function linkify(text){
+  const out=[];let last=0;text.replace(TERM_RE,(m,_g,idx)=>{if(idx>last)out.push(document.createTextNode(text.slice(last,idx)));out.push(el("button",{class:"term",type:"button",text:m,onclick:()=>showTerm(m)}));last=idx+m.length;return m;});
+  if(last<text.length)out.push(document.createTextNode(text.slice(last)));return out;
+}
+function P(text,attrs){return el("p",attrs||{},...linkify(text));}
+
+function renderWeb(n){
+  const w=WEBS[n];if(!w)return null;
+  const rows=el("div",{class:"web"});const cap=el("p",{class:"muted",style:"font-size:14px"});
+  const slider=el("input",{type:"range",min:"0",max:String(w.stages.length-1),step:"1",value:"0",id:"web-"+n,"aria-label":"Time"});
+  const stageLbl=el("strong",{});
+  function draw(){
+    const st=+slider.value;stageLbl.textContent=w.stages[st];rows.replaceChildren();let lost=0,added=0;
+    for(let lv=3;lv>=0;lv--){
+      const chips=w.sp.filter(s=>s.lv===lv).map(s=>{
+        let cls="chip",tag="";
+        if(s.in!=null&&st<s.in){cls+=" absent";}
+        else if(s.out!=null&&st>=s.out){cls+=" gone";tag=" (gone)";lost++;}
+        else if(s.risk!=null&&st>=s.risk){cls+=" risk";tag=" (endangered)";}
+        else if(s.boom!=null&&st>=s.boom){cls+=" boom";tag=" (booming)";}
+        else if(s.in!=null&&st>=s.in){cls+=" new";tag=" (arrived)";added++;}
+        return el("span",{class:cls,text:s.n+tag});
+      });
+      rows.append(el("div",{class:"lvl"},el("span",{class:"lvlname",text:LEVELS[lv]}),el("div",{class:"chips"},...chips)));
+    }
+    cap.textContent=st===0?"Drag the slider to move through time.":(lost+(lost===1?" kind":" kinds")+" lost"+(added?", "+added+" newcomer"+(added>1?"s":""):"")+". Which level lost species first, and why?");
+  }
+  slider.addEventListener("input",draw);draw();
+  return el("div",{class:"card"},el("div",{class:"eyebrow"},...linkify("Simplified food web")),
+    el("div",{class:"row"},el("label",{for:"web-"+n,text:"Time:"}),stageLbl),slider,rows,cap);
+}
+
+/* class story: Google Form + published sheet */
+const FORM_URL="https://docs.google.com/forms/d/e/1FAIpQLSfglZneugprd0YLFrJ5zhX-gptmWd0QJ9GMIE-jGu9hU-1xtw/viewform";
+const F_TEAM="entry.1387091121", F_STOP="entry.452297153", F_NOTE="entry.796875095";
+const CSV_URL="https://docs.google.com/spreadsheets/d/e/2PACX-1vRVKKCe-22LwptBRQETHM7U8tw31gHFNZ2sA9x20OHwoBsgpr3PP8kNj_1UWp8fsIupAp6GQ5Zt7v9t/pub?gid=102&single=true&output=csv";
+const TKEY="goldfish-getaway-team";
+function getTeam(){try{return localStorage.getItem(TKEY)||"";}catch(e){return "";}}
+function setTeam(v){try{localStorage.setItem(TKEY,v);}catch(e){}}
+function formLink(team,n,note){return FORM_URL+"?usp=pp_url&"+F_TEAM+"="+encodeURIComponent(team)+"&"+F_STOP+"="+n+"&"+F_NOTE+"="+encodeURIComponent(note);}
+function teamSetup(onDone){
+  const num=el("select",{id:"teamnum"});for(let i=1;i<=7;i++)num.append(el("option",{value:i,text:"Team "+i}));
+  const nm=el("input",{id:"teamname",maxlength:"30",placeholder:"Your approved team name",autocomplete:"off"});
+  const msg=el("p",{class:"msg","aria-live":"polite"});
+  return el("form",{class:"card",style:"background:var(--panel-2)",onsubmit:e=>{e.preventDefault();const name=nm.value.trim();if(name.length<2){msg.className="msg err";msg.textContent="Type the team name your teacher approved.";return;}const t="Team "+num.value+" · "+name;setTeam(t);onDone(t);}},
+    el("div",{class:"eyebrow",text:"First, your team"}),
+    el("p",{text:"Do this once. This Chromebook will remember it at every stop. No real names."}),
+    el("div",{class:"row"},el("label",{for:"teamnum",text:"Number"}),num),
+    el("div",{style:"display:flex;flex-direction:column;gap:6px"},el("label",{for:"teamname",text:"Team name"}),nm),
+    el("button",{class:"btn",type:"submit",text:"Save team"}),msg);
+}
+function parseCSV(t){const rows=[];let row=[],f="",q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++;}else q=false;}else f+=c;}else if(c==='"')q=true;else if(c===","){row.push(f);f="";}else if(c==="\n"){row.push(f);rows.push(row);row=[];f="";}else if(c!=="\r")f+=c;}if(f.length||row.length){row.push(f);rows.push(row);}return rows;}
 const N0=2, K0=20000, JKEY="goldfish-getaway-log";
 function loadJ(){try{const j=JSON.parse(localStorage.getItem(JKEY)||"null");if(j&&Array.isArray(j.visits))return j;}catch(e){}return {visits:[],N:N0,K:K0};}
 function saveJ(j){try{localStorage.setItem(JKEY,JSON.stringify(j));}catch(e){}}
@@ -195,7 +329,7 @@ function fitCanvas(c){const r=c.getBoundingClientRect(),d=window.devicePixelRati
 /* ---------- station view ---------- */
 function renderStop(n){
   stopAnim();
-  const s=STOPS[n-1];document.title="Stop "+n+": "+s.name+" · Goldfish Getaway";
+  const s=questionFor(n);document.title="Stop "+n+": "+s.name+" · Goldfish Getaway";
   let tries=0, solved=false, grow=1, targetGrow=1, leaving=false;
   const scene=el("canvas",{class:"scene","aria-label":"Your goldfish swimming in "+s.name,role:"img"});
   const fb=el("p",{class:"msg","aria-live":"polite"});
@@ -217,8 +351,8 @@ function renderStop(n){
         const popCard=el("div",{class:"card",style:"background:var(--panel-2)"},
           el("div",{class:"eyebrow",text:"Your population"}),
           el("p",{style:"font-family:var(--display);font-size:34px;line-height:1.1;font-variant-numeric:tabular-nums"},fmt(v.before)+" → ",el("span",{style:"color:"+(up?"var(--good)":"var(--bad)"),text:fmt(v.after)+" fish"})),
-          el("p",{text:m.line}),
-          el("p",{},el("strong",{text:"What shaped it: "}),m.kind),
+          P(m.line),
+          el("p",{},el("strong",{text:"What shaped it: "}),...linkify(m.kind)),
           el("p",{class:"muted",style:"font-size:13px",text:"Carrying capacity in your model: "+fmt(v.K)+" fish. The growth numbers are a simplified model made for this game, not real counts. The patterns are real: fast growth, crashes and a ceiling."}));
         const ta=el("textarea",{id:"note",rows:"4",style:"width:100%;background:var(--bg);color:var(--fg);border:2px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;resize:vertical"});
         ta.value=v.note||"";
@@ -229,22 +363,34 @@ function renderStop(n){
           el("div",{class:"next"},
             el("p",{},el("strong",{text:s.deadly?"Dead end. ":""}),"Next: follow the water to ",el("strong",{text:"Stop "+nxt+", "+STOPS[nxt-1].name}),"."),
             el("p",{class:"muted"},"Visited all 7? Open your ",el("a",{href:"#journal",text:"field log"}),", then race back to base and check in. The first fish back has had the most time to feed.")));
-        const saveBtn=el("button",{class:"btn",type:"button",text:"Save note and get your code"});
+        const sendSlot=el("div",{style:"display:flex;flex-direction:column;gap:10px"});
+        const offerSend=()=>{
+          const team=getTeam();
+          if(!team){sendSlot.replaceChildren(teamSetup(()=>offerSend()));return;}
+          const a=el("a",{class:"btn",href:formLink(team,n,v.note),target:"_blank",rel:"noopener",style:"text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center"},"Send to class story");
+          a.addEventListener("click",()=>{setTimeout(showCode,400);});
+          sendSlot.replaceChildren(
+            el("p",{},"Sending as ",el("strong",{text:team}),". ",el("button",{class:"term",type:"button",text:"Not your team?",onclick:()=>{setTeam("");offerSend();}})),
+            a,
+            el("p",{class:"muted",style:"font-size:14px",text:"Your form opens in a new tab with everything filled in. Click Submit there, close the tab, and your code is here."}));
+        };
+        const saveBtn=el("button",{class:"btn",type:"button",text:"Save note"});
         saveBtn.addEventListener("click",()=>{
           const txt=ta.value.trim();
           if(txt.length<25){noteMsg.className="msg err";noteMsg.textContent="Write at least a full sentence with a reason. Your team will use these notes in your Stop Report.";return;}
           const jj=loadJ(),vv=jj.visits.find(x=>x.n===n);if(vv){vv.note=txt;saveJ(jj);}v.note=txt;
-          noteMsg.className="msg ok";noteMsg.textContent="Saved to your field log.";showCode();
+          noteMsg.className="msg ok";noteMsg.textContent="Saved to your field log. Now send it to the class story.";offerSend();
         });
         result.replaceChildren(
-          el("p",{text:s.why}),
+          P(s.why),
           popCard,
+          renderWeb(n),
           el("div",{class:"card",style:"background:var(--panel-2)"},
             el("div",{class:"eyebrow",text:"Field note · unlocks your code"}),
-            el("label",{for:"note",style:"font-size:16px;font-weight:500",text:m.note}),ta,saveBtn,noteMsg),
+            el("label",{for:"note",style:"font-size:16px;font-weight:500"},...linkify(m.note)),ta,saveBtn,noteMsg,sendSlot),
           codeSlot
         );
-        if(v.note)showCode();
+        if(v.note){offerSend();}
       }else{
         tries++;b.classList.add("wrong");b.disabled=true;fb.className="msg err";fb.textContent="Not quite. Hint: "+s.hint;
       }
@@ -258,9 +404,10 @@ function renderStop(n){
       el("h1",{style:"font-size:clamp(34px,6vw,52px)",text:s.name}),
       el("p",{class:"muted",text:s.place+(s.deadly?" · danger zone":"")})),
     scene,
-    el("div",{class:"card"},el("div",{class:"eyebrow",text:"Where your fish is"}),el("p",{text:s.story}),
+    el("div",{class:"card"},el("div",{class:"eyebrow",text:"Where your fish is"}),P(s.story),
       el("p",{style:"font-size:14px"},el("strong",{text:MODEL[n].read?"Read this source. Your field note needs it: ":"Source: "}),el("a",{href:SRC[n][1],target:"_blank",rel:"noopener",text:SRC[n][0]}))),
-    el("div",{class:"card"},el("div",{class:"eyebrow",text:"Survive this stop"}),el("h2",{style:"font-size:22px",text:s.q}),optWrap,fb,result)
+    el("div",{class:"card"},el("div",{class:"eyebrow",text:"Survive this stop"}),el("h2",{style:"font-size:22px"},...linkify(s.q)),optWrap,fb,result),
+    el("p",{class:"muted",style:"font-size:13px",text:"Tap any underlined word for its meaning."})
   );
   let fx=0.3,t0=performance.now();
   const loop=(now)=>{
@@ -293,6 +440,43 @@ function sizeFor(team){
   return {size:BASE+pts+(team.place?PLACE_BONUS[team.place-1]||0:0),stops:Object.keys(best).length,pts};
 }
 const fishAnim={}; // id -> {x,y,vx,vy,alpha}
+let storyTimer=0;
+function classStory(){
+  clearInterval(storyTimer);
+  const status=el("p",{class:"muted",style:"font-size:14px","aria-live":"polite",text:"Loading the class story…"});
+  const grid=el("div",{class:"story"});
+  const range=el("select",{id:"storyrange"},el("option",{value:"2",text:"This class (last 2 hours)"}),el("option",{value:"24",text:"Today"}),el("option",{value:"0",text:"All notes"}));
+  try{range.value=localStorage.getItem("gg-story-range")||"2";}catch(e){}
+  let rows=[];
+  function draw(){
+    const hrs=+range.value, now=Date.now();
+    const keep=rows.filter(r=>!hrs||!r.t||now-r.t<=hrs*3600e3);
+    const teams=new Set(keep.map(r=>r.team.toLowerCase().replace(/\s+/g," ")));
+    status.textContent=keep.length+" field note"+(keep.length===1?"":"s")+" from "+teams.size+" team"+(teams.size===1?"":"s")+". Updates every 30 seconds.";
+    grid.replaceChildren(...STOPS.map(s=>{
+      const notes=keep.filter(r=>r.stop===s.n).sort((a,b)=>a.t-b.t);
+      return el("div",{class:"card"},el("div",{class:"eyebrow",text:"Stop "+s.n}),el("h3",{style:"font-size:20px",text:s.name}),
+        notes.length?el("div",{style:"display:flex;flex-direction:column;gap:6px"},...notes.map(r=>el("div",{class:"note"},el("b",{text:r.team}),r.note))):el("p",{class:"muted",style:"font-size:14px",text:"No notes yet."}));
+    }));
+  }
+  async function load(){
+    try{
+      const res=await fetch(CSV_URL+"&t="+Date.now(),{cache:"no-store"});
+      if(!res.ok)throw new Error(res.status);
+      const data=parseCSV(await res.text()).slice(1);
+      rows=data.filter(r=>r.length>=4&&r[1]&&r[3]).map(r=>({t:Date.parse(r[0])||0,team:r[1].trim(),stop:parseInt(r[2],10),note:r[3].trim()})).filter(r=>r.stop>=1&&r.stop<=7);
+      draw();
+    }catch(e){status.textContent="Couldn't reach the class story sheet. Check the internet connection; the game still works without it.";}
+  }
+  range.addEventListener("change",()=>{try{localStorage.setItem("gg-story-range",range.value);}catch(e){}draw();});
+  load();storyTimer=setInterval(()=>{if(grid.isConnected)load();else clearInterval(storyTimer);},30000);
+  return el("section",{class:"card",style:"margin-top:8px"},
+    el("div",{class:"eyebrow",text:"The class story"}),
+    el("h2",{style:"font-size:30px",text:"One fish, told by the whole class"}),
+    el("div",{class:"row"},el("label",{for:"storyrange",text:"Show"}),range,el("button",{class:"btn ghost",type:"button",text:"Refresh now",onclick:load})),
+    status,grid,
+    el("p",{style:"font-size:16px"},el("strong",{text:"Closing question: "}),"Could growing food indoors have prevented any of these stops? Which ones, and what would it cost?"));
+}
 function renderPond(){
   stopAnim();document.title="Goldfish Getaway";
   const pond=el("canvas",{class:"pond",role:"img","aria-label":"The pond, showing each team's goldfish at its current size"});
@@ -399,7 +583,8 @@ function renderPond(){
         el("details",{class:"card"},el("summary",{text:"How scoring works"}),
           el("p",{style:"font-size:14px",text:"Every fish starts at "+BASE+" cm. A gold code (first try) adds 2 cm, a silver code adds 1. Return order adds 5, 4, 3, 2 and 1 cm for the first five teams back. In the takeover, two fish meet each round. Bigger fish usually win, but not always. Random events teach limiting factors: a hard winter, the pond hitting carrying capacity, and a heron that catches small fish."})),
         el("details",{class:"card"},el("summary",{text:"Preview the stops"}),starts,
-          el("div",{class:"stops"},...STOPS.map(s=>el("a",{href:"#stop-"+s.n,text:s.n+". "+s.name}))))))
+          el("div",{class:"stops"},...STOPS.map(s=>el("a",{href:"#stop-"+s.n,text:s.n+". "+s.name})))))),
+    classStory()
   );
   refresh();
 
