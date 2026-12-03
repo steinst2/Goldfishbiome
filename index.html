@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Goldfish Getaway</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one underwater world. Station view = single column card stack; pond view = big projector pond beside a control rail. */
+:root{
+  --bg:#061826; --panel:#0c2638; --panel-2:#123247; --line:#1f4a63;
+  --fg:#e8f3fa; --muted:#a3bfd2; --accent:#f4893a; --accent-ink:#1a0d03;
+  --good:#5cd39a; --bad:#ff8a80; --gold:#ffcc4d;
+  --display:'Bricolage Grotesque','Inter',system-ui,sans-serif;
+  --body:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{min-height:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:16px;line-height:1.5;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 40px}
+h1,h2,h3{font-family:var(--display);line-height:1.1;text-wrap:balance;margin:0}
+p{margin:0}
+button{font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+a{color:var(--gold)}
+.wrap{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+.wide{max-width:1280px}
+.eyebrow{font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+.muted{color:var(--muted)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:12px}
+.scene{width:100%;height:240px;border-radius:16px;display:block;border:1px solid var(--line)}
+.opts{display:flex;flex-direction:column;gap:10px}
+.opt{text-align:left;background:var(--panel-2);color:var(--fg);border:2px solid var(--line);border-radius:12px;padding:14px 16px;font-size:16px;min-height:48px}
+.opt:hover:not(:disabled){border-color:var(--muted)}
+.opt.wrong{border-color:var(--bad);color:var(--bad);text-decoration:line-through}
+.opt.right{border-color:var(--good);background:#11402f}
+.opt:disabled{cursor:default}
+.code{display:flex;align-items:center;gap:18px;flex-wrap:wrap;background:#2a1a08;border:2px solid var(--accent);border-radius:16px;padding:18px 20px}
+.code b{font-family:var(--display);font-size:64px;line-height:1;color:var(--gold);font-variant-numeric:tabular-nums;letter-spacing:.04em}
+.pill{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:3px 10px}
+.pill.gold{background:var(--gold);color:var(--accent-ink)}
+.pill.silver{background:#cfd8de;color:#10212c}
+.btn{background:var(--accent);color:var(--accent-ink);border:0;border-radius:12px;padding:12px 18px;font-weight:700;min-height:48px}
+.btn.ghost{background:transparent;color:var(--fg);border:2px solid var(--line)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.next{background:var(--panel-2);border-radius:12px;padding:14px 16px}
+/* pond */
+.pondgrid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;align-items:start}
+@media (max-width:900px){.pondgrid{grid-template-columns:minmax(0,1fr)}}
+.pond{width:100%;aspect-ratio:16/9;max-width:100%;border-radius:20px;display:block;border:1px solid var(--line);background:#0a3550}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+label{font-size:14px;font-weight:600}
+input,select{background:var(--bg);color:var(--fg);border:2px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;min-height:46px}
+input{width:100%}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:600;font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+td.num,th.num{text-align:right}
+tr.out td{color:var(--muted);text-decoration:line-through}
+.log{display:flex;flex-direction:column;gap:8px;max-height:260px;overflow-y:auto;font-size:14px}
+.log div{background:var(--panel-2);border-radius:10px;padding:8px 10px}
+.log .ev{border-left:4px solid var(--gold)}
+.msg{font-size:14px;min-height:1.5em}
+.msg.ok{color:var(--good)} .msg.err{color:var(--bad)}
+.stops{display:flex;flex-wrap:wrap;gap:8px}
+.stops a{font-size:13px;background:var(--panel-2);border-radius:999px;padding:6px 12px;text-decoration:none;color:var(--fg)}
+details summary{cursor:pointer;font-weight:600}
+.banner{background:linear-gradient(0deg,transparent,transparent),var(--accent);color:var(--accent-ink);border-radius:16px;padding:18px 20px}
+.banner h2{font-size:30px}
+ol.deb{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+
+<div id="app" class="wrap">
+  <p class="muted">Loading the water…</p>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+/* ---------- content ---------- */
+const STOPS = [
+ {n:1,name:"Saginaw River & Bay",place:"Bay City, Michigan",water:["#2e6a4c","#0f3426"],murk:.35,
+  story:"Somebody dumped a pet goldfish into a backyard pond in Bay City. A spring flood washed it into the Saginaw River, and now it's in the bay. The water is full of nutrients from farm fields, and late-summer algae blooms turn it green.",
+  q:"Farm runoff already adds phosphorus to Saginaw Bay. What does a growing goldfish population add?",
+  opts:["Salt, which keeps the algae down","More waste, which feeds the algae blooms","Extra oxygen from all the swimming","Nothing. It's too cold for goldfish to eat"],ans:1,
+  hint:"Think about what happened to the nitrite in your tank.",
+  why:"Fish waste is a nutrient, just like the nitrite that built up in your tank. In a bay that already has too many nutrients, more waste means bigger blooms.",
+  gold:37,silver:12},
+ {n:2,name:"Hamilton Harbour",place:"Lake Ontario, Canada",water:["#3c6f8f","#13324a"],murk:.15,
+  story:"Your fish's offspring drift down Lake Huron, through Lake Erie and over Niagara Falls into Hamilton Harbour. Goldfish have lived here since the 1960s. Researchers think there are millions of them in the Great Lakes now.",
+  q:"Big goldfish here reach about 16 inches long. Why does that help them take over?",
+  opts:["Bigger fish need less food","Bigger fish lay fewer eggs, so they live longer","They grow too large for most predators to eat","Being big lets them breathe salt water"],ans:2,
+  hint:"What usually keeps a prey population in check?",
+  why:"Predation is a density-dependent limiting factor. Once goldfish outgrow the mouths of pike and bass, that limit is gone.",
+  gold:58,silver:26},
+ {n:3,name:"The Chicago Canal",place:"Chicago, Illinois",water:["#5a5a3a","#22251a"],murk:.3,
+  story:"Lake Huron and Lake Michigan meet at the Straits of Mackinac, so your fish could swim all the way to Chicago. In 1900, engineers reversed the Chicago River and dug a canal that drains toward the Mississippi.",
+  q:"For invasive species, the Chicago canal works like…",
+  opts:["A wall between the Great Lakes and the Mississippi","A filter that removes fish from the water","A highway joining two watersheds that used to be separate","A dam that stops all the water"],ans:2,
+  hint:"Which way can fish travel once two rivers are connected?",
+  why:"Invasive carp are using it right now. In August 2026, young carp were found 80 miles from Lake Michigan. A barrier at Brandon Road Lock is being built to stop them.",
+  gold:41,silver:73},
+ {n:4,name:"The Gulf Dead Zone",place:"Off the coast of Louisiana",water:["#57603a","#1a1f14"],murk:.5,deadly:true,
+  story:"Down the Mississippi, your fish reaches the Gulf. Every summer, farm runoff feeds huge algae blooms here. When the algae die, decomposers use up the oxygen in the bottom water.",
+  q:"The bottom water can drop below 2 mg/L of oxygen, and the Gulf is salt water. What happens to your freshwater goldfish?",
+  opts:["It thrives on all the algae","It can't survive here. Oxygen and salt are limiting factors","It survives by staying near the bottom","It slowly turns into a saltwater fish"],ans:1,
+  hint:"Check the two abiotic factors in the question.",
+  why:"Low oxygen and salt stop your fish no matter how many there are. The trail south ends here.",
+  gold:86,silver:19},
+ {n:5,name:"Lake Tahoe",place:"California and Nevada",water:["#2b8fc2","#0b3e63"],murk:0,
+  story:"Somewhere else, someone dumped an aquarium into Lake Tahoe, high in the Sierra Nevada. In 2013, scientists pulled out a 4.2-pound goldfish, with about 15 more schooling nearby.",
+  q:"Native fish in Tahoe have dropped tenfold since 1960, and goldfish compete with them for food. Competition is a…",
+  opts:["Density-independent factor, because it happens no matter how many fish there are","Abiotic factor, like temperature","Symbiotic relationship that helps both fish","Density-dependent factor, because it gets stronger when the population is crowded"],ans:3,
+  hint:"Does competition change when there are more fish?",
+  why:"The more goldfish there are, the less food is left for natives. That's density-dependent.",
+  gold:64,silver:32},
+ {n:6,name:"Lake Mead",place:"Nevada and Arizona",water:["#2f7f8a","#0e3540"],murk:.1,
+  story:"Lake Mead, behind Hoover Dam, supplies water to farms and cities across the desert Southwest. In October 2026 it fell to its lowest level since it first filled. It's about 27% full.",
+  q:"As the lake shrinks, what happens to its carrying capacity for fish?",
+  opts:["It goes up, because the water warms","It goes down. The same fish crowd into less water","It stays the same, since the fish don't change","Carrying capacity only applies to land animals"],ans:1,
+  hint:"Carrying capacity depends on the habitat's resources.",
+  why:"Less water means less space, food and oxygen. When the habitat shrinks, the carrying capacity drops with it.",
+  gold:95,silver:27},
+ {n:7,name:"The Aral Sea",place:"Kazakhstan and Uzbekistan",water:["#7fb3a8","#2c5a55"],murk:.2,deadly:true,
+  story:"In Central Asia, the two rivers that fed the Aral Sea were turned into canals to grow cotton. The sea lost most of its water, and the salt stayed behind. Parts now have over 100 grams of salt per liter. The ocean has about 35.",
+  q:"Could your goldfish take over the South Aral Sea?",
+  opts:["Yes. There's no competition left","Yes, if it grows big enough","No. At that salt level, no goldfish can survive","No, because it's too far north"],ans:2,
+  hint:"Goldfish are freshwater fish. Compare 100 to 35.",
+  why:"Taking the water away changed the conditions so much that the native fish vanished. Even a tough invader can't live where the water itself has changed.",
+  gold:53,silver:81}
+];
+const CODEMAP = {};
+STOPS.forEach(s=>{CODEMAP[s.gold]={stop:s.n,pts:2,kind:"gold"};CODEMAP[s.silver]={stop:s.n,pts:1,kind:"silver"};});
+const BASE=5, PLACE_BONUS=[5,4,3,2,1,0,0];
+
+/* population model: r = growth multiplier at this stop, k = change to carrying capacity */
+const MODEL={
+ 1:{r:20,line:"Nutrient-rich water and warm shallows: your fish spawn.",kind:"No limit yet. Food and space are plentiful.",note:"Your tank's nitrite climbed as waste built up. Would that happen in a bay this size? Use one number from your tank data."},
+ 2:{r:10,read:true,line:"Your fish grow too big for pike and bass to eat.",kind:"A density-dependent limit (predation) is gone.",note:"Read the Smithsonian source. What did scientists learn by tracking 19 goldfish, and how could that help people remove them?"},
+ 3:{r:3,k:2,line:"The canal opens a whole new watershed to spread into.",kind:"More habitat raises the carrying capacity.",note:"Should the canal be closed to stop invaders? Name one thing people would lose if it were."},
+ 4:{r:0.1,read:true,line:"Low oxygen and salt kill most of the fish that drift in.",kind:"A density-independent limit (abiotic).",note:"Read the NOAA source. How big was the 2026 dead zone, and why was it smaller than predicted? Is a storm density-dependent or density-independent?"},
+ 5:{r:5,line:"Your fish outcompete the native fish for food.",kind:"Competition: a density-dependent factor.",note:"Who loses when your fish wins the competition? How could scientists find out?"},
+ 6:{r:1,k:0.5,line:"The lake shrinks, so there is less room and food.",kind:"The carrying capacity drops.",note:"The habitat lost space. Did your tank ever get crowded or dirty? What did your fish do?"},
+ 7:{r:0.05,line:"Salt over 100 g/L kills almost every fish.",kind:"A density-independent limit (abiotic).",note:"Big question: could growing food a different way, like indoors, have saved the Aral Sea? Explain."}
+};
+const SRC={
+ 1:["Michigan Sea Grant: Heavy rainfall and algal blooms in Saginaw Bay","https://www.michiganseagrant.org/blog/2015/07/21/heavy-rainfall-may-increase-risk-of-algal-blooms-in-lake-erie-saginaw-bay/"],
+ 2:["Smithsonian: Giant goldfish are bad news for the Great Lakes","https://www.smithsonianmag.com/smart-news/giant-goldfish-are-bad-news-for-the-great-lakes-180983414/"],
+ 3:["Detroit News: Invasive carp found closer to Lake Michigan (Aug 2026)","https://www.detroitnews.com/story/news/local/michigan/2026/08/18/invasive-carp-found-closer-to-lake-michigan-brandon-road-project-halted/91343823007/"],
+ 4:["NOAA: Smaller-than-anticipated dead zone in the Gulf (Aug 2026)","https://www.noaa.gov/news-release/noaa-and-partners-find-smaller-than-anticipated-hypoxic-zone-in-gulf-of-america"],
+ 5:["University of Nevada, Reno: Giant goldfish in Lake Tahoe","https://www.unr.edu/nevada-today/news/2013/goldfish-in-tahoe"],
+ 6:["The Waterline: Lake Mead water level","https://the-waterline.com/reservoir/lake-mead"],
+ 7:["NASA Earth Observatory: The shrinking Aral Sea","https://science.nasa.gov/earth/earth-observatory/world-of-change/aral-sea/"]
+};
+const N0=2, K0=20000, JKEY="goldfish-getaway-log";
+function loadJ(){try{const j=JSON.parse(localStorage.getItem(JKEY)||"null");if(j&&Array.isArray(j.visits))return j;}catch(e){}return {visits:[],N:N0,K:K0};}
+function saveJ(j){try{localStorage.setItem(JKEY,JSON.stringify(j));}catch(e){}}
+function applyStop(j,n){const m=MODEL[n],before=j.N;if(m.k)j.K=Math.round(j.K*m.k);j.N=Math.max(1,Math.min(Math.round(before*m.r),j.K));return {before,after:j.N,K:j.K};}
+const fmt=x=>Number(x).toLocaleString("en-US");
+
+/* ---------- helpers ---------- */
+const app=document.getElementById("app");
+const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+function el(tag,attrs,...kids){const e=document.createElement(tag);if(attrs)for(const k in attrs){if(k==="class")e.className=attrs[k];else if(k.startsWith("on"))e.addEventListener(k.slice(2),attrs[k]);else if(k==="text")e.textContent=attrs[k];else e.setAttribute(k,attrs[k]);}for(const c of kids){if(c==null)continue;e.append(c.nodeType?c:document.createTextNode(c));}return e;}
+let rafId=0;
+function stopAnim(){cancelAnimationFrame(rafId);rafId=0;}
+
+/* fish drawing: x,y center, len px, dir 1 right / -1 left */
+function drawFish(ctx,x,y,len,dir,t,color,alpha){
+  ctx.save();ctx.globalAlpha=alpha==null?1:alpha;ctx.translate(x,y);ctx.scale(dir,1);
+  const w=len*.42, wag=Math.sin(t*6)*len*.06;
+  ctx.fillStyle=color||"#f4893a";
+  ctx.beginPath();ctx.moveTo(-len*.38,0);ctx.lineTo(-len*.62,-w*.55+wag);ctx.lineTo(-len*.55,0);ctx.lineTo(-len*.62,w*.55+wag);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.ellipse(0,0,len*.42,w*.5,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle="rgba(255,255,255,.18)";ctx.beginPath();ctx.ellipse(len*.05,-w*.18,len*.22,w*.12,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle="#0b1a24";ctx.beginPath();ctx.arc(len*.26,-w*.08,Math.max(1.5,len*.035),0,Math.PI*2);ctx.fill();
+  ctx.restore();
+}
+function waterBg(ctx,W,H,c1,c2,t,murk){
+  const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,c1);g.addColorStop(1,c2);ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  ctx.fillStyle="rgba(255,255,255,.06)";
+  for(let i=0;i<5;i++){const x=((i*W/5)+t*20)%W;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+40,0);ctx.lineTo(x-30,H);ctx.lineTo(x-70,H);ctx.closePath();ctx.fill();}
+  if(murk>0){ctx.fillStyle="rgba(90,110,40,"+(murk*.35)+")";for(let i=0;i<40;i++){const px=(i*97.3+t*8)%W,py=(i*53.1+Math.sin(t+i)*6)%H;ctx.beginPath();ctx.arc(px,py,2+(i%3),0,Math.PI*2);ctx.fill();}}
+  ctx.fillStyle="rgba(0,0,0,.25)";ctx.fillRect(0,H-14,W,14);
+}
+function fitCanvas(c){const r=c.getBoundingClientRect(),d=window.devicePixelRatio||1;c.width=Math.max(1,Math.round(r.width*d));c.height=Math.max(1,Math.round(r.height*d));const ctx=c.getContext("2d");ctx.setTransform(d,0,0,d,0,0);return {ctx,W:r.width,H:r.height};}
+
+/* ---------- station view ---------- */
+function renderStop(n){
+  stopAnim();
+  const s=STOPS[n-1];document.title="Stop "+n+": "+s.name+" · Goldfish Getaway";
+  let tries=0, solved=false, grow=1, targetGrow=1, leaving=false;
+  const scene=el("canvas",{class:"scene","aria-label":"Your goldfish swimming in "+s.name,role:"img"});
+  const fb=el("p",{class:"msg","aria-live":"polite"});
+  const result=el("div",{});
+  const optWrap=el("div",{class:"opts"});
+  s.opts.forEach((o,i)=>{
+    const b=el("button",{class:"opt",type:"button",text:String.fromCharCode(65+i)+". "+o});
+    b.addEventListener("click",()=>{
+      if(solved)return;
+      if(i===s.ans){
+        solved=true;b.classList.add("right");optWrap.querySelectorAll("button").forEach(x=>x.disabled=true);
+        fb.className="msg ok";fb.textContent="Correct.";
+        if(s.deadly){leaving=true;}else{targetGrow=1.6;}
+        const gold=tries===0, code=gold?s.gold:s.silver;
+        const nxt=n%7+1, m=MODEL[n];
+        const j=loadJ();let v=j.visits.find(x=>x.n===n);
+        if(!v){const res=applyStop(j,n);v={n,before:res.before,after:res.after,K:res.K,note:"",gold};j.visits.push(v);saveJ(j);}
+        const up=v.after>=v.before;
+        const popCard=el("div",{class:"card",style:"background:var(--panel-2)"},
+          el("div",{class:"eyebrow",text:"Your population"}),
+          el("p",{style:"font-family:var(--display);font-size:34px;line-height:1.1;font-variant-numeric:tabular-nums"},fmt(v.before)+" → ",el("span",{style:"color:"+(up?"var(--good)":"var(--bad)"),text:fmt(v.after)+" fish"})),
+          el("p",{text:m.line}),
+          el("p",{},el("strong",{text:"What shaped it: "}),m.kind),
+          el("p",{class:"muted",style:"font-size:13px",text:"Carrying capacity in your model: "+fmt(v.K)+" fish. The growth numbers are a simplified model made for this game, not real counts. The patterns are real: fast growth, crashes and a ceiling."}));
+        const ta=el("textarea",{id:"note",rows:"4",style:"width:100%;background:var(--bg);color:var(--fg);border:2px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;resize:vertical"});
+        ta.value=v.note||"";
+        const noteMsg=el("p",{class:"msg","aria-live":"polite"});
+        const codeSlot=el("div",{style:"display:flex;flex-direction:column;gap:12px"});
+        const showCode=()=>codeSlot.replaceChildren(
+          el("div",{class:"code"},el("div",{},el("span",{class:"pill "+(v.gold?"gold":"silver"),text:v.gold?"Gold code · first try":"Silver code"}),el("p",{class:"muted",text:"Write it on your trail card."})),el("b",{text:String(v.gold?s.gold:s.silver)})),
+          el("div",{class:"next"},
+            el("p",{},el("strong",{text:s.deadly?"Dead end. ":""}),"Next: follow the water to ",el("strong",{text:"Stop "+nxt+", "+STOPS[nxt-1].name}),"."),
+            el("p",{class:"muted"},"Visited all 7? Open your ",el("a",{href:"#journal",text:"field log"}),", then race back to base and check in. The first fish back has had the most time to feed.")));
+        const saveBtn=el("button",{class:"btn",type:"button",text:"Save note and get your code"});
+        saveBtn.addEventListener("click",()=>{
+          const txt=ta.value.trim();
+          if(txt.length<25){noteMsg.className="msg err";noteMsg.textContent="Write at least a full sentence with a reason. Your team will use these notes in your Stop Report.";return;}
+          const jj=loadJ(),vv=jj.visits.find(x=>x.n===n);if(vv){vv.note=txt;saveJ(jj);}v.note=txt;
+          noteMsg.className="msg ok";noteMsg.textContent="Saved to your field log.";showCode();
+        });
+        result.replaceChildren(
+          el("p",{text:s.why}),
+          popCard,
+          el("div",{class:"card",style:"background:var(--panel-2)"},
+            el("div",{class:"eyebrow",text:"Field note · unlocks your code"}),
+            el("label",{for:"note",style:"font-size:16px;font-weight:500",text:m.note}),ta,saveBtn,noteMsg),
+          codeSlot
+        );
+        if(v.note)showCode();
+      }else{
+        tries++;b.classList.add("wrong");b.disabled=true;fb.className="msg err";fb.textContent="Not quite. Hint: "+s.hint;
+      }
+    });
+    optWrap.append(b);
+  });
+  app.className="wrap";
+  app.replaceChildren(
+    el("header",{style:"display:flex;flex-direction:column;gap:6px"},
+      el("div",{class:"eyebrow",text:"Goldfish Getaway · Stop "+n+" of 7"}),
+      el("h1",{style:"font-size:clamp(34px,6vw,52px)",text:s.name}),
+      el("p",{class:"muted",text:s.place+(s.deadly?" · danger zone":"")})),
+    scene,
+    el("div",{class:"card"},el("div",{class:"eyebrow",text:"Where your fish is"}),el("p",{text:s.story}),
+      el("p",{style:"font-size:14px"},el("strong",{text:MODEL[n].read?"Read this source. Your field note needs it: ":"Source: "}),el("a",{href:SRC[n][1],target:"_blank",rel:"noopener",text:SRC[n][0]}))),
+    el("div",{class:"card"},el("div",{class:"eyebrow",text:"Survive this stop"}),el("h2",{style:"font-size:22px",text:s.q}),optWrap,fb,result)
+  );
+  let fx=0.3,t0=performance.now();
+  const loop=(now)=>{
+    if(!scene.isConnected)return;
+    const {ctx,W,H}=fitCanvas(scene);const t=(now-t0)/1000;
+    waterBg(ctx,W,H,s.water[0],s.water[1],reduce?0:t,s.murk);
+    grow+= (targetGrow-grow)*.04;
+    if(leaving){fx+=0.004;}
+    const x=(leaving?fx:(0.5+Math.sin(t*.5)*.3))*W, y=H*.5+Math.sin(t*1.3)*H*.12;
+    const dir=leaving?1:(Math.cos(t*.5)>=0?1:-1);
+    const alpha=leaving?Math.max(0,1-(fx-0.5)*1.4):1;
+    drawFish(ctx,x,y,70*grow,dir,reduce?0:t,"#f4893a",alpha);
+    if(s.deadly){ctx.fillStyle="rgba(255,138,128,.85)";ctx.font="600 13px Inter, sans-serif";ctx.fillText(n===4?"O₂ < 2 mg/L":"Salt > 100 g/L",14,24);}
+    rafId=requestAnimationFrame(loop);
+  };
+  rafId=requestAnimationFrame(loop);
+}
+
+/* ---------- pond (teacher) view ---------- */
+const KEY="goldfish-getaway-v1";
+function freshState(n){return {nTeams:n,teams:Array.from({length:n},(_,i)=>({id:i+1,codes:[],size:BASE,place:null,alive:true,checked:false})),phase:"hunt",log:[],round:0,nextPlace:1};}
+let S;
+try{S=JSON.parse(localStorage.getItem(KEY)||"null");}catch(e){S=null;}
+if(!S||!Array.isArray(S.teams))S=freshState(6);
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
+function startStop(i,n){return Math.round(i*7/n)%7+1;}
+function sizeFor(team){
+  const best={};team.codes.forEach(c=>{const m=CODEMAP[c];if(m&&(!best[m.stop]||best[m.stop]<m.pts))best[m.stop]=m.pts;});
+  const pts=Object.values(best).reduce((a,b)=>a+b,0);
+  return {size:BASE+pts+(team.place?PLACE_BONUS[team.place-1]||0:0),stops:Object.keys(best).length,pts};
+}
+const fishAnim={}; // id -> {x,y,vx,vy,alpha}
+function renderPond(){
+  stopAnim();document.title="Goldfish Getaway";
+  const pond=el("canvas",{class:"pond",role:"img","aria-label":"The pond, showing each team's goldfish at its current size"});
+  const msg=el("p",{class:"msg","aria-live":"polite"});
+  const teamSel=el("select",{id:"team"});
+  const codesIn=el("input",{id:"codes",inputmode:"numeric",placeholder:"e.g. 37 58 41 86",autocomplete:"off"});
+  S.teams.forEach(t=>teamSel.append(el("option",{value:t.id,text:"Team "+t.id})));
+  const nSel=el("select",{id:"nteams"});[4,5,6,7].forEach(k=>{const o=el("option",{value:k,text:k+" teams"});if(k===S.nTeams)o.selected=true;nSel.append(o);});
+  const tbody=el("tbody");
+  const logBox=el("div",{class:"log","aria-live":"polite"});
+  const goBtn=el("button",{class:"btn",type:"button",text:"Start the takeover"});
+  const resetBtn=el("button",{class:"btn ghost",type:"button",text:"Reset game"});
+  const confirmRow=el("div",{class:"row",hidden:""},el("span",{text:"Clear all teams and codes?"}),el("button",{class:"btn ghost",type:"button",text:"Yes, reset",onclick:()=>{S=freshState(+nSel.value);save();renderPond();}}),el("button",{class:"btn ghost",type:"button",text:"Cancel",onclick:()=>{confirmRow.hidden=true;}}));
+  const banner=el("div",{});
+
+  function refresh(){
+    tbody.replaceChildren();
+    const sorted=[...S.teams].sort((a,b)=>(b.alive-a.alive)||(b.size-a.size));
+    sorted.forEach(t=>{
+      const r=sizeFor(t);
+      tbody.append(el("tr",{class:t.alive?"":"out"},el("td",{text:"Team "+t.id}),el("td",{text:t.checked?ordinal(t.place):"out hunting"}),el("td",{class:"num",text:t.checked?r.stops+"/7":"–"}),el("td",{class:"num",text:t.size.toFixed(1)+" cm"})));
+    });
+    logBox.replaceChildren(...S.log.slice().reverse().map(l=>el("div",{class:l.ev?"ev":"",text:l.text})));
+    const ready=S.teams.filter(t=>t.checked).length;
+    goBtn.textContent=S.phase==="hunt"?"Start the takeover":(S.phase==="takeover"?"Next round":"Takeover complete");
+    goBtn.disabled=(S.phase==="hunt"&&ready<2)||S.phase==="done";
+    if(S.phase==="done"){
+      const w=S.teams.find(t=>t.alive);
+      banner.replaceChildren(el("div",{class:"banner"},el("h2",{text:"Team "+(w?w.id:"?")+"'s goldfish took over the pond."}),el("p",{text:"It grew to "+(w?w.size.toFixed(1):"?")+" cm."})),
+        el("div",{class:"card"},el("div",{class:"eyebrow",text:"Debrief"}),el("ol",{class:"deb"},
+          el("li",{text:"Which events removed fish? Sort them into density-dependent and density-independent."}),
+          el("li",{text:"Was coming back first a guarantee? Why did luck matter?"}),
+          el("li",{text:"Sketch the winning population over time. J-curve or S-curve? What would its carrying capacity be in a real lake?"}),
+          el("li",{text:"Big question: if this pond were an aquaponics tank growing food, how many fish could it hold?"}))));
+    }else banner.replaceChildren();
+  }
+  function ordinal(p){return p+(["th","st","nd","rd"][(p%100-20)%10]||["th","st","nd","rd"][p%100]||"th")+" back";}
+  function addLog(text,ev){S.log.push({text,ev:!!ev});}
+
+  function checkIn(){
+    const id=+teamSel.value, t=S.teams.find(x=>x.id===id);
+    const nums=(codesIn.value.match(/\d+/g)||[]).map(Number);
+    const bad=nums.filter(c=>!CODEMAP[c]);
+    if(!nums.length){msg.className="msg err";msg.textContent="Type the codes from the trail card, separated by spaces.";return;}
+    if(S.phase!=="hunt"){msg.className="msg err";msg.textContent="The takeover has started. Reset to play again.";return;}
+    if(!t.checked){t.place=S.nextPlace++;t.checked=true;}
+    t.codes=nums.filter(c=>CODEMAP[c]);
+    const r=sizeFor(t);t.size=r.size;
+    msg.className="msg ok";
+    msg.textContent="Team "+id+" is "+ordinal(t.place)+": "+r.stops+" stops, "+t.size+" cm."+(bad.length?" Not valid: "+bad.join(", ")+".":"");
+    addLog("Team "+id+" checks in "+ordinal(t.place)+" at "+t.size+" cm.");
+    codesIn.value="";save();refresh();
+  }
+
+  function pick(a){return a[Math.floor(Math.random()*a.length)];}
+  function round(){
+    if(S.phase==="hunt"){
+      S.teams.forEach(t=>{if(!t.checked)t.alive=false;});
+      S.phase="takeover";addLog("The takeover begins. Every fish is in the same pond, competing for the same food.",true);
+    }
+    let alive=S.teams.filter(t=>t.alive);
+    S.round++;
+    if(alive.length>2&&Math.random()<.4){
+      const e=pick(["winter","capacity","heron"]);
+      if(e==="winter"){alive.forEach(t=>t.size=Math.max(3,t.size-2));addLog("Hard winter: every fish shrinks 2 cm. Density-independent: it hits everyone the same.",true);}
+      else if(e==="capacity"){const sm=alive.reduce((a,b)=>a.size<=b.size?a:b);sm.alive=false;addLog("The pond hits its carrying capacity. Team "+sm.id+"'s smallest population starves out. Density-dependent: crowding did it.",true);}
+      else{const prey=alive.filter(t=>t.size<10);if(prey.length){const v=pick(prey);v.alive=false;addLog("A heron strikes! Team "+v.id+"'s fish was small enough to catch. Predation.",true);}else addLog("A heron circles, but every fish is too big to catch.",true);}
+    }else{
+      alive=S.teams.filter(t=>t.alive);
+      const a=pick(alive);let b=pick(alive.filter(x=>x!==a));
+      const pa=a.size*a.size/(a.size*a.size+b.size*b.size);
+      const [w,l]=Math.random()<pa?[a,b]:[b,a];
+      w.size=Math.min(40,w.size+l.size*.25);l.alive=false;
+      addLog("Team "+w.id+" ("+w.size.toFixed(1)+" cm) outcompetes Team "+l.id+" for food. Team "+l.id+"'s population crashes."+(w.size<l.size+0.01?" An upset!":""));
+    }
+    if(S.teams.filter(t=>t.alive).length<=1){S.phase="done";const w=S.teams.find(t=>t.alive);addLog("Team "+(w?w.id:"?")+" has taken over the pond.",true);}
+    save();refresh();
+  }
+
+  goBtn.addEventListener("click",round);
+  resetBtn.addEventListener("click",()=>{confirmRow.hidden=false;});
+  nSel.addEventListener("change",()=>{if(S.phase==="hunt"&&!S.teams.some(t=>t.checked)){S=freshState(+nSel.value);save();renderPond();}else{msg.className="msg err";msg.textContent="Reset the game to change the number of teams.";nSel.value=S.nTeams;}});
+  const form=el("form",{class:"card",onsubmit:(e)=>{e.preventDefault();checkIn();}},
+    el("div",{class:"eyebrow",text:"Check in at base"}),
+    el("div",{class:"row"},el("label",{for:"team",text:"Team"}),teamSel),
+    el("div",{style:"display:flex;flex-direction:column;gap:6px"},el("label",{for:"codes",text:"Codes from the trail card"}),codesIn),
+    el("button",{class:"btn",type:"submit",text:"Check in"}),msg);
+
+  const starts=el("p",{class:"muted",style:"font-size:14px"});
+  starts.textContent="Starting stops: "+S.teams.map((t,i)=>"Team "+t.id+" → Stop "+startStop(i,S.nTeams)).join(" · ")+". Teams follow the water in order and wrap from 7 back to 1.";
+
+  app.className="wrap wide";
+  app.replaceChildren(
+    el("header",{style:"display:flex;flex-direction:column;gap:6px"},
+      el("div",{class:"eyebrow",text:"Goldfish Getaway · base station"}),
+      el("h1",{style:"font-size:clamp(34px,5vw,56px)",text:"The Pond"}),
+      el("p",{class:"muted",text:"Teams scan the QR code at each stop, answer a question, and collect a code. Back here, their codes and return order decide how big their goldfish is. Then the takeover begins."})),
+    el("div",{class:"pondgrid"},
+      el("div",{style:"display:flex;flex-direction:column;gap:14px;min-width:0"},pond,banner,
+        el("div",{class:"row"},goBtn,resetBtn,nSel),confirmRow,
+        el("div",{class:"card"},el("div",{class:"eyebrow",text:"What happened"}),logBox)),
+      el("div",{style:"display:flex;flex-direction:column;gap:14px;min-width:0"},form,
+        el("div",{class:"card"},el("div",{class:"eyebrow",text:"Leaderboard"}),el("table",{},el("thead",{},el("tr",{},el("th",{text:"Team"}),el("th",{text:"Back"}),el("th",{class:"num",text:"Stops"}),el("th",{class:"num",text:"Size"}))),tbody)),
+        el("details",{class:"card"},el("summary",{text:"How scoring works"}),
+          el("p",{style:"font-size:14px",text:"Every fish starts at "+BASE+" cm. A gold code (first try) adds 2 cm, a silver code adds 1. Return order adds 5, 4, 3, 2 and 1 cm for the first five teams back. In the takeover, two fish meet each round. Bigger fish usually win, but not always. Random events teach limiting factors: a hard winter, the pond hitting carrying capacity, and a heron that catches small fish."})),
+        el("details",{class:"card"},el("summary",{text:"Preview the stops"}),starts,
+          el("div",{class:"stops"},...STOPS.map(s=>el("a",{href:"#stop-"+s.n,text:s.n+". "+s.name}))))))
+  );
+  refresh();
+
+  const t0=performance.now();
+  const loop=(now)=>{
+    if(!pond.isConnected)return;
+    const {ctx,W,H}=fitCanvas(pond);const t=(now-t0)/1000;
+    waterBg(ctx,W,H,"#1c6d93","#082a40",reduce?0:t,.1);
+    const scale=W/900*6;
+    S.teams.forEach((tm,i)=>{
+      let f=fishAnim[tm.id];
+      if(!f){f=fishAnim[tm.id]={x:.15+.7*Math.random(),y:.2+.6*Math.random(),vx:(Math.random()<.5?-1:1)*(.02+.02*Math.random()),ph:Math.random()*6,alpha:1};}
+      const target=tm.alive?1:0;f.alpha+=(target-f.alpha)*.05;
+      if(!tm.checked&&S.phase==="hunt"){f.alpha+=(.25-f.alpha)*.05;}
+      if(f.alpha<.02)return;
+      if(!reduce){f.x+=f.vx/60;if(f.x<.08||f.x>.92)f.vx*=-1;}
+      const y=(f.y+Math.sin(t*.8+f.ph)*.04)*H, x=f.x*W, len=Math.max(18,tm.size*scale);
+      drawFish(ctx,x,y,len,f.vx>=0?1:-1,reduce?0:t+f.ph,"#f4893a",f.alpha);
+      ctx.globalAlpha=f.alpha;ctx.fillStyle="#e8f3fa";ctx.font="700 "+Math.max(13,W/60)+"px Inter, sans-serif";ctx.textAlign="center";
+      ctx.fillText("Team "+tm.id+(tm.checked?" · "+tm.size.toFixed(0)+" cm":""),x,y-len*.32-8);ctx.globalAlpha=1;
+    });
+    rafId=requestAnimationFrame(loop);
+  };
+  rafId=requestAnimationFrame(loop);
+}
+
+/* ---------- field log (this Chromebook's team) ---------- */
+function renderJournal(){
+  stopAnim();document.title="Field log · Goldfish Getaway";
+  const j=loadJ();
+  const chart=el("canvas",{class:"scene",style:"height:280px",role:"img","aria-label":"Line chart of your team's goldfish population after each stop"});
+  const tb=el("tbody");
+  j.visits.forEach(v=>{const m=MODEL[v.n];tb.append(el("tr",{},el("td",{text:v.n+". "+STOPS[v.n-1].name}),el("td",{class:"num",text:fmt(v.before)}),el("td",{class:"num",text:fmt(v.after)}),el("td",{text:m.kind}),el("td",{text:v.note||"–"})));});
+  const copyMsg=el("p",{class:"msg","aria-live":"polite"});
+  const summary=()=>["Goldfish Getaway field log","Released: "+N0+" fish, carrying capacity "+fmt(K0)].concat(j.visits.map(v=>"Stop "+v.n+" ("+STOPS[v.n-1].name+"): "+fmt(v.before)+" → "+fmt(v.after)+". "+MODEL[v.n].kind+" Note: "+(v.note||"none"))).join("\n");
+  const pre=el("textarea",{id:"logtext",rows:"6",readonly:"",style:"width:100%;background:var(--bg);color:var(--fg);border:2px solid var(--line);border-radius:10px;padding:10px 12px;font:13px/1.5 var(--body)"});pre.value=summary();
+  const copyBtn=el("button",{class:"btn",type:"button",text:"Copy field log"});
+  copyBtn.addEventListener("click",()=>{const done=()=>{copyMsg.className="msg ok";copyMsg.textContent="Copied. Paste it into your Stop Report.";};
+    try{navigator.clipboard.writeText(pre.value).then(done,()=>{pre.select();copyMsg.className="msg";copyMsg.textContent="Selected. Press Ctrl+C to copy.";});}catch(e){pre.select();copyMsg.textContent="Selected. Press Ctrl+C to copy.";}});
+  const clearRow=el("div",{class:"row",hidden:""},el("span",{text:"Erase this Chromebook's field log?"}),
+    el("button",{class:"btn ghost",type:"button",text:"Yes, erase",onclick:()=>{try{localStorage.removeItem(JKEY);}catch(e){}renderJournal();}}),
+    el("button",{class:"btn ghost",type:"button",text:"Cancel",onclick:()=>{clearRow.hidden=true;}}));
+  app.className="wrap";
+  app.replaceChildren(
+    el("header",{style:"display:flex;flex-direction:column;gap:6px"},
+      el("div",{class:"eyebrow",text:"Goldfish Getaway · field log"}),
+      el("h1",{style:"font-size:clamp(34px,6vw,52px)",text:"Your population, stop by stop"}),
+      el("p",{class:"muted",text:j.visits.length?j.visits.length+" of 7 stops logged on this Chromebook. Every team followed the same rules from a different starting point, so every curve is different.":"No stops logged yet. Scan a stop's QR code to start."})),
+    chart,
+    el("div",{class:"card"},el("div",{class:"eyebrow",text:"Make sense of your curve"}),el("ol",{class:"deb"},
+      el("li",{text:"Is your curve a J, an S, or something else? Where did it bend, and why?"}),
+      el("li",{text:"Point to one density-dependent and one density-independent factor on your graph."}),
+      el("li",{text:"Another team started somewhere else. Why does their curve look different under the same rules?"}),
+      el("li",{text:"Which stop does your tank data best explain? That's your evidence for Benchmark 2."}),
+      el("li",{text:"Critique the model: our growth numbers were made up to show the pattern. Name one thing real goldfish do that this model leaves out."}))),
+    el("div",{class:"card",style:"overflow-x:auto"},el("div",{class:"eyebrow",text:"Your stops"}),
+      el("table",{},el("thead",{},el("tr",{},el("th",{text:"Stop"}),el("th",{class:"num",text:"Before"}),el("th",{class:"num",text:"After"}),el("th",{text:"What shaped it"}),el("th",{text:"Your note"}))),tb)),
+    el("div",{class:"card"},el("label",{for:"logtext",text:"Everything above, as text"}),pre,el("div",{class:"row"},copyBtn,el("button",{class:"btn ghost",type:"button",text:"Erase log",onclick:()=>{clearRow.hidden=false;}})),clearRow,copyMsg)
+  );
+  requestAnimationFrame(()=>{
+    if(!chart.isConnected)return;
+    const {ctx,W,H}=fitCanvas(chart);
+    ctx.fillStyle="#0c2638";ctx.fillRect(0,0,W,H);
+    const ys=[N0].concat(j.visits.map(v=>v.after)), ks=[K0].concat(j.visits.map(v=>v.K));
+    const L=64,R=20,T=20,B=40,maxY=Math.max(...ys,...ks)*1.08||1;
+    const X=i=>L+(ys.length>1?i*(W-L-R)/(ys.length-1):(W-L-R)/2), Y=v=>T+(H-T-B)*(1-v/maxY);
+    ctx.strokeStyle="#1f4a63";ctx.fillStyle="#a3bfd2";ctx.font="12px Inter, sans-serif";ctx.lineWidth=1;ctx.textAlign="right";
+    for(let g=0;g<=4;g++){const v=maxY*g/4,y=Y(v);ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(W-R,y);ctx.stroke();ctx.fillText(fmt(Math.round(v)),L-8,y+4);}
+    ctx.textAlign="center";ys.forEach((_,i)=>ctx.fillText(i===0?"Release":"Stop "+j.visits[i-1].n,X(i),H-14));
+    ctx.setLineDash([6,5]);ctx.strokeStyle="#ffcc4d";ctx.lineWidth=2;ctx.beginPath();ks.forEach((k,i)=>{i?ctx.lineTo(X(i),Y(k)):ctx.moveTo(X(i),Y(k));});ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle="#ffcc4d";ctx.textAlign="left";ctx.fillText("carrying capacity",X(0)+6,Y(ks[0])-6);
+    ctx.strokeStyle="#f4893a";ctx.lineWidth=3;ctx.beginPath();ys.forEach((v,i)=>{i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v));});ctx.stroke();
+    ctx.fillStyle="#f4893a";ys.forEach((v,i)=>{ctx.beginPath();ctx.arc(X(i),Y(v),i===ys.length-1?6:4,0,Math.PI*2);ctx.fill();});
+  });
+}
+
+/* ---------- router ---------- */
+function route(){
+  const m=/^#stop-([1-7])$/.exec(location.hash);
+  if(m)renderStop(+m[1]);else if(location.hash==="#journal")renderJournal();else renderPond();
+  window.scrollTo(0,0);
+}
+window.addEventListener("hashchange",route);
+route();
+})();
+</script>
+
+</body>
+</html>
