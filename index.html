@@ -91,6 +91,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .story{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
 .story .card{gap:8px}
 .story .note{background:var(--panel-2);border-radius:10px;padding:8px 10px;font-size:14px}
+.story .note .flag{color:var(--bad);font-weight:700}
 .story .note b{display:block;font-size:12px;color:var(--accent);letter-spacing:.04em}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 </style>
@@ -276,15 +277,28 @@ function renderWeb(n){
 
 /* class story: Google Form + published sheet */
 const FORM_URL="https://docs.google.com/forms/d/e/1FAIpQLSfglZneugprd0YLFrJ5zhX-gptmWd0QJ9GMIE-jGu9hU-1xtw/viewform";
-const F_TEAM="entry.1387091121", F_STOP="entry.452297153", F_NOTE="entry.796875095";
+const F_TEAM="entry.1387091121", F_STOP="entry.452297153", F_NOTE="entry.796875095", F_DATA="entry.368185238";
 const CSV_URL="https://docs.google.com/spreadsheets/d/e/2PACX-1vRVKKCe-22LwptBRQETHM7U8tw31gHFNZ2sA9x20OHwoBsgpr3PP8kNj_1UWp8fsIupAp6GQ5Zt7v9t/pub?gid=102&single=true&output=csv";
 const TKEY="goldfish-getaway-team";
-const BLOCKS=[1,2,3,4,5,6];
-const BCOLOR={1:"#f4893a",2:"#f2c94c",3:"#4fc3a1",4:"#b58cf0",5:"#f27aa8",6:"#7fb2ff"};
+const BLOCKS=[3,4,5,6,7];
+const BCOLOR={3:"#4fc3a1",4:"#b58cf0",5:"#f27aa8",6:"#7fb2ff",7:"#f4893a"};
 function blockOf(team){const m=/^Block (\d)/.exec(team||"");return m?+m[1]:0;}
 function getTeam(){try{return localStorage.getItem(TKEY)||"";}catch(e){return "";}}
 function setTeam(v){try{localStorage.setItem(TKEY,v);}catch(e){}}
-function formLink(team,n,note){return FORM_URL+"?usp=pp_url&"+F_TEAM+"="+encodeURIComponent(team)+"&"+F_STOP+"="+n+"&"+F_NOTE+"="+encodeURIComponent(note);}
+/* Game data: population numbers + the time the code was earned + a check code.
+   The check code is made from the team, stop, numbers and time, so if anyone edits any of them, the pond flags the row. */
+const SALT="goldfish-getaway-gHS";
+function chk(str){let h=0x811c9dc5;for(const c of str+SALT){h^=c.codePointAt(0);h=Math.imul(h,16777619)>>>0;}return h.toString(36).toUpperCase().padStart(6,"0").slice(-5);}
+const pad2=x=>String(x).padStart(2,"0");
+function stampNow(){const d=new Date();return d.getFullYear()+"-"+pad2(d.getMonth()+1)+"-"+pad2(d.getDate())+" "+pad2(d.getHours())+":"+pad2(d.getMinutes())+":"+pad2(d.getSeconds());}
+function gameData(team,n){const j=loadJ(),i=j.visits.findIndex(x=>x.n===n),v=j.visits[i];if(!v)return "";
+  if(!v.stamp){v.stamp=stampNow();saveJ(j);}
+  const body="step "+(i+1)+" | Loc "+LOC[n]+" | pop "+v.before+" -> "+v.after+" | K "+v.K+" | extinct "+(j.extinct||0)+" | "+v.stamp;
+  return body+" | check "+chk(team.trim()+"|"+n+"|"+body);}
+/* returns null (no data), true (untouched) or false (edited) */
+function dataOK(team,n,data){const m=/^(.*) \| check ([0-9A-Z]{5})$/.exec((data||"").trim());if(!data||!data.trim())return null;if(!m)return false;return chk(team.trim()+"|"+n+"|"+m[1])===m[2];}
+const stripTag=t=>t.replace(/\s*\[data:[^\]]*\]\s*$/,"");
+function formLink(team,n,note){return FORM_URL+"?usp=pp_url&"+F_TEAM+"="+encodeURIComponent(team)+"&"+F_STOP+"="+n+"&"+F_NOTE+"="+encodeURIComponent(note)+"&"+F_DATA+"="+encodeURIComponent(gameData(team,n));}
 function teamSetup(onDone){
   const blk=el("select",{id:"teamblock"});BLOCKS.forEach(b=>blk.append(el("option",{value:b,text:"Block "+b})));
   const num=el("select",{id:"teamnum"});for(let i=1;i<=7;i++)num.append(el("option",{value:i,text:"Team "+i}));
@@ -324,6 +338,21 @@ const DECOYS={
 };
 /* printed sign numbers: shuffled so the detours (2, 6, 9) don't stand out */
 const LOC={1:4,2:7,3:1,4:10,5:3,6:8,7:5}, LOCD={1:2,2:6,3:9};
+/* WHERE THE SIGNS HANG. Edit these if you move a sign. Key = the number printed on the sign. */
+const HINTS={
+  1:"Hallway near room 030.",
+  2:"Hallway near room 025.",
+  3:"Hallway near room 002.",
+  4:"By Library 2, toward the Tech Hall.",
+  5:"Hallway near room 017.",
+  6:"Hallway near room 029.",
+  7:"Hallway near room 023.",
+  8:"Hallway near room 009.",
+  9:"Hallway near room 012.",
+  10:"Hallway near rooms 004 and 005."
+};
+function hintFor(loc){const h=HINTS[loc];if(!h)return null;const b=el("button",{class:"term",type:"button",text:"Can't find Location "+loc+"? Tap for a hint"});const out=el("span",{});
+  b.addEventListener("click",()=>{out.replaceChildren(el("strong",{text:"Hint: "}),h);b.remove();});return el("p",{class:"muted",style:"font-size:15px"},b,out);}
 /* each team gets its own random route, fixed at its first scan */
 function makeRoute(start){const rest=[1,2,3,4,5,6,7].filter(x=>x!==start);for(let i=rest.length-1;i>0;i--){const k=Math.floor(Math.random()*(i+1));[rest[i],rest[k]]=[rest[k],rest[i]];}return [start].concat(rest);}
 function expectedNext(j){if(!j.visits.length)return null;const seen=new Set(j.visits.map(v=>v.n));
@@ -374,7 +403,7 @@ function renderStop(n){
     app.className="wrap";
     app.replaceChildren(header,el("div",{class:"card alert"},el("div",{class:"eyebrow",text:"Detour first"}),
       el("h2",{style:"font-size:26px",text:"Your fish is lost at "+d.name+"."}),
-      el("p",{text:"Find the Location "+LOCD[j0.detour.decoy]+" sign and scan it. "+(j0.detour.from?"Then come back to Location "+LOC[j0.detour.from]+" to finish.":"Then your route continues.")})));
+      el("p",{text:"Find the Location "+LOCD[j0.detour.decoy]+" sign and scan it. "+(j0.detour.from?"Then come back to Location "+LOC[j0.detour.from]+" to finish.":"Then your route continues.")}),hintFor(LOCD[j0.detour.decoy])));
     return;
   }
   const returned=!!(j0.detour&&j0.detour.done&&j0.detour.from===n);
@@ -425,16 +454,16 @@ function renderStop(n){
           el("div",{class:"code"},el("div",{},el("span",{class:"pill "+(v.gold?"gold":"silver"),text:v.gold?"Gold code · first try":"Silver code"}),el("p",{class:"muted",text:"Write it on your trail card."})),el("b",{text:String(v.gold?s.gold:s.silver)})),
           sur?el("div",{class:"card alert"},el("div",{class:"eyebrow",text:"Surprise event"}),
             el("h2",{style:"font-size:24px",text:"Before you go on, something sweeps your fish away."}),
-            P("You answered everything right. This isn't a penalty: sometimes chance hits a population no matter what it does. Go to Location "+LOCD[sur.decoy]+" and see what happened. Your route continues after that."))
+            P("You answered everything right. This isn't a penalty: sometimes chance hits a population no matter what it does. Go to Location "+LOCD[sur.decoy]+" and see what happened. Your route continues after that."),hintFor(LOCD[sur.decoy]))
           :rn?el("div",{class:"next"},
-            el("p",{},el("strong",{text:s.deadly?"Dead end. ":""}),"Your route's next stop: ",el("strong",{text:"Location "+LOC[rn]}),"."),
+            el("p",{},el("strong",{text:s.deadly?"Dead end. ":""}),"Your route's next stop: ",el("strong",{text:"Location "+LOC[rn]}),"."),hintFor(LOC[rn]),
             el("p",{class:"muted",text:"Every team has a different route. Go where your screen says, not where other teams go."}))
           :el("div",{class:"next"},el("p",{},el("strong",{text:"Route complete. "}),"Open your ",el("a",{href:"#journal",text:"field log"}),", then race back to Base and check in. The first fish back has had the most time to feed.")));};
         const sendSlot=el("div",{style:"display:flex;flex-direction:column;gap:10px"});
         const offerSend=()=>{
           const team=getTeam();
           if(!team){sendSlot.replaceChildren(teamSetup(()=>offerSend()));return;}
-          const a=el("a",{class:"btn",href:formLink(team,n,v.note),target:"_blank",rel:"noopener",style:"text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center"},"Send to class story");
+          const a=el("a",{class:"btn",href:formLink(team,n,v.note||""),target:"_blank",rel:"noopener",style:"text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center"},"Send to class story");
           a.addEventListener("click",()=>{setTimeout(showCode,400);});
           sendSlot.replaceChildren(
             el("p",{},"Sending as ",el("strong",{text:team}),". ",el("button",{class:"term",type:"button",text:"Not your team?",onclick:()=>{setTeam("");offerSend();}})),
@@ -465,7 +494,7 @@ function renderStop(n){
           optWrap.querySelectorAll("button").forEach(x=>x.disabled=true);fb.replaceChildren();
           result.replaceChildren(el("div",{class:"card alert"},el("div",{class:"eyebrow",text:"Wrong turn"}),
             el("h2",{style:"font-size:24px",text:"Your fish got swept away to "+DECOYS[d].name+"."}),
-            el("p",{text:"Find the Location "+LOCD[d]+" sign and scan it. Then come back here to Location "+LOC[n]+" and try again. You can still earn a silver code."})));
+            el("p",{text:"Find the Location "+LOCD[d]+" sign and scan it. Then come back here to Location "+LOC[n]+" and try again. You can still earn a silver code."}),hintFor(LOCD[d])));
         }else{fb.className="msg err";fb.textContent="Not quite. One more wrong answer sends your fish on a detour. Hint: "+s.hint;}
       }
     });
@@ -504,10 +533,10 @@ const KEY="goldfish-getaway-v1";
 function freshState(n){return {nTeams:n,teams:Array.from({length:n},(_,i)=>({id:i+1,codes:[],size:BASE,place:null,alive:true,checked:false})),phase:"hunt",log:[],round:0,nextPlace:1};}
 let STORE,S;
 try{STORE=JSON.parse(localStorage.getItem(KEY)||"null");}catch(e){STORE=null;}
-if(STORE&&Array.isArray(STORE.teams))STORE={cur:1,blocks:{1:STORE}}; /* older single-game save */
-if(!STORE||!STORE.blocks)STORE={cur:1,blocks:{}};
+if(STORE&&Array.isArray(STORE.teams))STORE={cur:BLOCKS[0],blocks:{[BLOCKS[0]]:STORE}}; /* older single-game save */
+if(!STORE||!STORE.blocks)STORE={cur:BLOCKS[0],blocks:{}};
 function useBlock(b){STORE.cur=b;if(!STORE.blocks[b]||!Array.isArray(STORE.blocks[b].teams))STORE.blocks[b]=freshState(6);S=STORE.blocks[b];}
-useBlock(STORE.cur||1);
+useBlock(BLOCKS.includes(STORE.cur)?STORE.cur:BLOCKS[0]);
 function save(){try{localStorage.setItem(KEY,JSON.stringify(STORE));}catch(e){}}
 function startStop(i,n){return Math.round(i*7/n)%7+1;}
 function sizeFor(team){
@@ -530,11 +559,12 @@ function classStory(){
     const hrs=+range.value, now=Date.now(), bk=+bsel.value;
     const keep=rows.filter(r=>(!hrs||!r.t||now-r.t<=hrs*3600e3)&&(!bk||blockOf(r.team)===bk));
     const teams=new Set(keep.map(r=>r.team.toLowerCase().replace(/\s+/g," ")));
-    status.textContent=keep.length+" field note"+(keep.length===1?"":"s")+" from "+teams.size+" team"+(teams.size===1?"":"s")+". Updates every 30 seconds.";
+    const bad=keep.filter(r=>r.ok===false).length;
+    status.textContent=(bad?"⚠ "+bad+" note"+(bad===1?" has":"s have")+" edited game data. ":"")+keep.length+" field note"+(keep.length===1?"":"s")+" from "+teams.size+" team"+(teams.size===1?"":"s")+". Updates every 30 seconds.";
     grid.replaceChildren(...STOPS.map(s=>{
       const notes=keep.filter(r=>r.stop===s.n).sort((a,b)=>a.t-b.t);
       return el("div",{class:"card"},el("div",{class:"eyebrow",text:"Location "+LOC[s.n]}),el("h3",{style:"font-size:20px",text:s.name}),
-        notes.length?el("div",{style:"display:flex;flex-direction:column;gap:6px"},...notes.map(r=>el("div",{class:"note",style:blockOf(r.team)?"border-left:5px solid "+BCOLOR[blockOf(r.team)]:""},el("b",{text:r.team}),r.note))):el("p",{class:"muted",style:"font-size:14px",text:"No notes yet."}));
+        notes.length?el("div",{style:"display:flex;flex-direction:column;gap:6px"},...notes.map(r=>el("div",{class:"note",style:blockOf(r.team)?"border-left:5px solid "+BCOLOR[blockOf(r.team)]:""},el("b",{text:r.team}),r.note,r.ok===false?el("span",{class:"flag",text:" ⚠ game data edited"}):null))):el("p",{class:"muted",style:"font-size:14px",text:"No notes yet."}));
     }));
   }
   async function load(){
@@ -542,7 +572,7 @@ function classStory(){
       const res=await fetch(CSV_URL+"&t="+Date.now(),{cache:"no-store"});
       if(!res.ok)throw new Error(res.status);
       const data=parseCSV(await res.text()).slice(1);
-      rows=data.filter(r=>r.length>=4&&r[1]&&r[3]).map(r=>({t:Date.parse(r[0])||0,team:r[1].trim(),stop:parseInt(r[2],10),note:r[3].trim()})).filter(r=>r.stop>=1&&r.stop<=7);
+      rows=data.filter(r=>r.length>=4&&r[1]&&r[3]).map(r=>({t:Date.parse(r[0])||0,team:r[1].trim(),stop:parseInt(r[2],10),note:stripTag(r[3].trim()),ok:dataOK(r[1],parseInt(r[2],10),r[4])})).filter(r=>r.stop>=1&&r.stop<=7);
       draw();
     }catch(e){status.textContent="Couldn't reach the class story sheet. Check the internet connection; the game still works without it.";}
   }
@@ -685,7 +715,7 @@ function renderPond(){
     el("button",{class:"btn",type:"submit",text:"Check in"}),msg);
 
   const starts=el("p",{class:"muted",style:"font-size:14px"});
-  starts.textContent="Starting locations: "+S.teams.map((t,i)=>"Team "+t.id+" → Location "+LOC[startStop(i,S.nTeams)]).join(" · ")+". After their first stop, each team gets its own random route. Locations 2, 6 and 9 are detours.";
+  starts.textContent="Starting locations: "+S.teams.map((t,i)=>"Team "+t.id+" → Location "+LOC[startStop(i,S.nTeams)]).join(" · ")+". After their first stop, each team gets its own random route. Locations 2, 6 and 9 are detours. Students can tap for a hint about where their next sign hangs; edit the HINTS list near the top of index.html if you move a sign.";
 
   app.className="wrap wide";
   app.replaceChildren(
@@ -805,7 +835,7 @@ function renderDecoy(d){
     const jj=loadJ();if(jj.detour){jj.detour.done=true;saveJ(jj);}
     const right=ans===E.dd;
     reveal.replaceChildren(el("p",{class:"msg "+(right?"ok":"err"),text:right?"Right.":"Not quite."}),P(E.why),
-      (det.from?el("div",{class:"next"},el("p",{},"Now head back to ",el("strong",{text:"Location "+LOC[det.from]})," and try its question again.")):el("div",{class:"next"},el("p",{},"You survived the surprise. Continue your route: ",el("strong",{text:expectedNext(loadJ())?"Location "+LOC[expectedNext(loadJ())]:"Base"}),"."))));
+      (det.from?el("div",{class:"next"},el("p",{},"Now head back to ",el("strong",{text:"Location "+LOC[det.from]})," and try its question again.")):el("div",{class:"next"},el("p",{},"You survived the surprise. Continue your route: ",el("strong",{text:expectedNext(loadJ())?"Location "+LOC[expectedNext(loadJ())]:"Base"}),"."),expectedNext(loadJ())?hintFor(LOC[expectedNext(loadJ())]):null)));
     btns.forEach(b=>b.disabled=true);
   };
   const btns=[el("button",{class:"opt",type:"button",text:"Density-dependent: it got worse because the fish were crowded",onclick:()=>pick(true)}),
