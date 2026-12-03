@@ -71,6 +71,7 @@ details summary{cursor:pointer;font-weight:600}
 .banner{background:linear-gradient(0deg,transparent,transparent),var(--accent);color:var(--accent-ink);border-radius:16px;padding:18px 20px}
 .banner h2{font-size:30px}
 ol.deb{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.card.alert{border:2px solid var(--bad);background:#3a1716}
 .term{background:none;border:0;padding:0;color:inherit;font:inherit;text-decoration:underline dotted var(--gold) 2px;text-underline-offset:3px;cursor:help}
 dialog.vocab{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:16px;padding:20px;max-width:min(420px,90vw);display:flex;flex-direction:column;gap:10px}
 dialog.vocab:not([open]){display:none}
@@ -296,7 +297,34 @@ function parseCSV(t){const rows=[];let row=[],f="",q=false;for(let i=0;i<t.lengt
 const N0=2, K0=20000, JKEY="goldfish-getaway-log";
 function loadJ(){try{const j=JSON.parse(localStorage.getItem(JKEY)||"null");if(j&&Array.isArray(j.visits))return j;}catch(e){}return {visits:[],N:N0,K:K0};}
 function saveJ(j){try{localStorage.setItem(JKEY,JSON.stringify(j));}catch(e){}}
-function applyStop(j,n){const m=MODEL[n],before=j.N;if(m.k)j.K=Math.round(j.K*m.k);j.N=Math.max(1,Math.min(Math.round(before*m.r),j.K));return {before,after:j.N,K:j.K};}
+function applyStop(j,n){const m=MODEL[n],before=j.N;if(m.k)j.K=Math.round(j.K*m.k);j.N=Math.max(1,Math.min(Math.round(before*m.r),j.K));addPoint(j,"Stop "+n,before,j.N,m.kind);return {before,after:j.N,K:j.K};}
+function addPoint(j,label,before,after,why){(j.timeline=j.timeline||[]).push({label,before,after,K:j.K,why});}
+/* a crash from following the herd or a decoy event; below 2 fish = local extinction, then 2 more pets get dumped */
+function crash(j,label,factor,why){
+  const before=j.N;let after=Math.floor(before*factor),extinct=false;
+  if(after<2){extinct=true;j.extinct=(j.extinct||0)+1;j.forceSilver=true;addPoint(j,label,before,0,why+" Local extinction.");after=2;addPoint(j,"Re-release",0,2,"Someone dumped 2 more pet goldfish.");}
+  else addPoint(j,label,before,after,why);
+  j.N=after;return {before,after,extinct};
+}
+/* decoy stations: a second wrong answer sends a team here */
+const DECOYS={
+ 1:{name:"The Storm Drain",place:"Under a Bay City street",water:["#4a4f52","#1b1f22"],events:[
+   {t:"Spring rain washes winter road salt down the drain and into your fish's water.",f:0.4,dd:false,why:"Road salt hits every fish the same, crowded or not. That makes it density-independent."},
+   {t:"A storm flushes oil, lawn fertilizer and trash into the drain all at once.",f:0.5,dd:false,why:"Polluted runoff is an abiotic limit that hits the whole population at once: density-independent."}]},
+ 2:{name:"The Bait Bucket",place:"A dock on the Saginaw River",water:["#5b4a32","#231b10"],events:[
+   {t:"An angler dumps a leftover bait bucket. The bait fish carry a parasite that spreads fast through your crowded school.",f:0.5,dd:true,why:"Parasites and disease spread faster when fish are packed together, so they're density-dependent."},
+   {t:"The dumped bait minnows eat the same food as your fish. With so many mouths, there isn't enough to go around.",f:0.6,dd:true,why:"Competition gets worse as the population grows, so it's density-dependent. Dumping bait buckets is also how many invasive species spread."}]},
+ 3:{name:"The Iced-Over Pond",place:"A backyard pond in January",water:["#9fc3d6","#2c4f63"],events:[
+   {t:"Thick ice and snow block the sunlight. Plants stop making oxygen, and fish start to suffocate. Biologists call this winterkill.",f:0.3,dd:false,why:"Winterkill comes from ice and weather. It hits fish no matter how many there are: density-independent."},
+   {t:"Under the ice, your crowded school uses up the oxygen faster than a few fish would.",f:0.4,dd:true,why:"The more fish breathing under the ice, the faster oxygen runs out. Crowding makes it worse, so it's density-dependent."}]}
+};
+/* printed sign numbers: shuffled so the detours (2, 6, 9) don't stand out */
+const LOC={1:4,2:7,3:1,4:10,5:3,6:8,7:5}, LOCD={1:2,2:6,3:9};
+/* each team gets its own random route, fixed at its first scan */
+function makeRoute(start){const rest=[1,2,3,4,5,6,7].filter(x=>x!==start);for(let i=rest.length-1;i>0;i--){const k=Math.floor(Math.random()*(i+1));[rest[i],rest[k]]=[rest[k],rest[i]];}return [start].concat(rest);}
+function expectedNext(j){if(!j.visits.length)return null;const seen=new Set(j.visits.map(v=>v.n));
+  if(j.route){for(const x of j.route)if(!seen.has(x))return x;return null;}
+  let x=j.visits[j.visits.length-1].n;for(let i=0;i<7;i++){x=x%7+1;if(!seen.has(x))return x;}return null;}
 const fmt=x=>Number(x).toLocaleString("en-US");
 
 /* ---------- helpers ---------- */
@@ -329,8 +357,35 @@ function fitCanvas(c){const r=c.getBoundingClientRect(),d=window.devicePixelRati
 /* ---------- station view ---------- */
 function renderStop(n){
   stopAnim();
-  const s=questionFor(n);document.title="Stop "+n+": "+s.name+" · Goldfish Getaway";
+  const s=questionFor(n);document.title="Location "+LOC[n]+": "+s.name+" · Goldfish Getaway";
   let tries=0, solved=false, grow=1, targetGrow=1, leaving=false;
+  const j0=loadJ();
+  const header=el("header",{style:"display:flex;flex-direction:column;gap:6px"},
+      el("div",{class:"eyebrow",text:"Goldfish Getaway · Location "+LOC[n]}),
+      el("h1",{style:"font-size:clamp(34px,6vw,52px)",text:s.name}),
+      el("p",{class:"muted",text:s.place+(s.deadly?" · danger zone":"")}));
+  /* a detour must be finished first */
+  if(j0.detour&&!j0.detour.done){
+    const d=DECOYS[j0.detour.decoy];
+    app.className="wrap";
+    app.replaceChildren(header,el("div",{class:"card alert"},el("div",{class:"eyebrow",text:"Detour first"}),
+      el("h2",{style:"font-size:26px",text:"Your fish is lost at "+d.name+"."}),
+      el("p",{text:"Find the Location "+LOCD[j0.detour.decoy]+" sign and scan it. Then come back to Location "+LOC[j0.detour.from]+" to finish."})));
+    return;
+  }
+  const returned=!!(j0.detour&&j0.detour.done&&j0.detour.from===n);
+  /* following the herd: scanning a stop that isn't your team's next one */
+  let herdCard=null;j0.herd=j0.herd||{};
+  if(!j0.route&&!j0.visits.length){j0.route=makeRoute(n);saveJ(j0);}
+  const exp=expectedNext(j0), already=j0.visits.some(x=>x.n===n);
+  if(!already&&!returned&&exp&&exp!==n&&!j0.herd[n]){j0.herd[n]=crash(j0,"Followed the herd",0.25,"Crowded in with another school, not enough food: density-dependent.");j0.herd[n].expected=exp;saveJ(j0);}
+  if(j0.herd[n]&&!already){const h=j0.herd[n];
+    herdCard=el("div",{class:"card alert"},el("div",{class:"eyebrow",text:"You followed the herd"}),
+      el("h2",{style:"font-size:24px",text:h.extinct?"Your fish went locally extinct.":"Your population crashed."}),
+      P("Your next location was Location "+LOC[h.expected]+", but your team followed another school of fish here. Too many fish crowded into the same water and there wasn't enough food. That's competition, a density-dependent limiting factor."),
+      el("p",{style:"font-family:var(--display);font-size:28px"},fmt(h.before)+" → ",el("span",{style:"color:var(--bad)",text:h.extinct?"0 fish":fmt(h.after)+" fish"})),
+      h.extinct?P("Then someone dumped 2 more pet goldfish into the water, so your population starts again at 2. Every release gives an invasive species another chance. Your next code will be silver."):null);
+  }
   const scene=el("canvas",{class:"scene","aria-label":"Your goldfish swimming in "+s.name,role:"img"});
   const fb=el("p",{class:"msg","aria-live":"polite"});
   const result=el("div",{});
@@ -343,7 +398,8 @@ function renderStop(n){
         solved=true;b.classList.add("right");optWrap.querySelectorAll("button").forEach(x=>x.disabled=true);
         fb.className="msg ok";fb.textContent="Correct.";
         if(s.deadly){leaving=true;}else{targetGrow=1.6;}
-        const gold=tries===0, code=gold?s.gold:s.silver;
+        const jx=loadJ();const gold=tries===0&&!returned&&!jx.forceSilver;
+        if(jx.forceSilver||jx.detour){delete jx.forceSilver;if(jx.detour&&jx.detour.from===n)delete jx.detour;saveJ(jx);}
         const nxt=n%7+1, m=MODEL[n];
         const j=loadJ();let v=j.visits.find(x=>x.n===n);
         if(!v){const res=applyStop(j,n);v={n,before:res.before,after:res.after,K:res.K,note:"",gold};j.visits.push(v);saveJ(j);}
@@ -358,11 +414,12 @@ function renderStop(n){
         ta.value=v.note||"";
         const noteMsg=el("p",{class:"msg","aria-live":"polite"});
         const codeSlot=el("div",{style:"display:flex;flex-direction:column;gap:12px"});
-        const showCode=()=>codeSlot.replaceChildren(
+        const showCode=()=>{const rn=expectedNext(loadJ());codeSlot.replaceChildren(
           el("div",{class:"code"},el("div",{},el("span",{class:"pill "+(v.gold?"gold":"silver"),text:v.gold?"Gold code · first try":"Silver code"}),el("p",{class:"muted",text:"Write it on your trail card."})),el("b",{text:String(v.gold?s.gold:s.silver)})),
-          el("div",{class:"next"},
-            el("p",{},el("strong",{text:s.deadly?"Dead end. ":""}),"Next: follow the water to ",el("strong",{text:"Stop "+nxt+", "+STOPS[nxt-1].name}),"."),
-            el("p",{class:"muted"},"Visited all 7? Open your ",el("a",{href:"#journal",text:"field log"}),", then race back to base and check in. The first fish back has had the most time to feed.")));
+          rn?el("div",{class:"next"},
+            el("p",{},el("strong",{text:s.deadly?"Dead end. ":""}),"Your route's next stop: ",el("strong",{text:"Location "+LOC[rn]}),"."),
+            el("p",{class:"muted",text:"Every team has a different route. Go where your screen says, not where other teams go."}))
+          :el("div",{class:"next"},el("p",{},el("strong",{text:"Route complete. "}),"Open your ",el("a",{href:"#journal",text:"field log"}),", then race back to Base and check in. The first fish back has had the most time to feed.")));};
         const sendSlot=el("div",{style:"display:flex;flex-direction:column;gap:10px"});
         const offerSend=()=>{
           const team=getTeam();
@@ -392,17 +449,23 @@ function renderStop(n){
         );
         if(v.note){offerSend();}
       }else{
-        tries++;b.classList.add("wrong");b.disabled=true;fb.className="msg err";fb.textContent="Not quite. Hint: "+s.hint;
+        tries++;b.classList.add("wrong");b.disabled=true;
+        if(tries>=2){
+          const d=1+Math.floor(Math.random()*3),jd=loadJ();jd.detour={from:n,decoy:d,done:false};saveJ(jd);
+          optWrap.querySelectorAll("button").forEach(x=>x.disabled=true);fb.replaceChildren();
+          result.replaceChildren(el("div",{class:"card alert"},el("div",{class:"eyebrow",text:"Wrong turn"}),
+            el("h2",{style:"font-size:24px",text:"Your fish got swept away to "+DECOYS[d].name+"."}),
+            el("p",{text:"Find the Location "+LOCD[d]+" sign and scan it. Then come back here to Location "+LOC[n]+" and try again. You can still earn a silver code."})));
+        }else{fb.className="msg err";fb.textContent="Not quite. One more wrong answer sends your fish on a detour. Hint: "+s.hint;}
       }
     });
     optWrap.append(b);
   });
   app.className="wrap";
   app.replaceChildren(
-    el("header",{style:"display:flex;flex-direction:column;gap:6px"},
-      el("div",{class:"eyebrow",text:"Goldfish Getaway · Stop "+n+" of 7"}),
-      el("h1",{style:"font-size:clamp(34px,6vw,52px)",text:s.name}),
-      el("p",{class:"muted",text:s.place+(s.deadly?" · danger zone":"")})),
+    header,
+    ...(herdCard?[herdCard]:[]),
+    ...(returned?[el("div",{class:"card",style:"background:var(--panel-2)"},el("div",{class:"eyebrow",text:"Back from your detour"}),el("p",{text:"Try the question again. A right answer now earns a silver code."}))]:[]),
     scene,
     el("div",{class:"card"},el("div",{class:"eyebrow",text:"Where your fish is"}),P(s.story),
       el("p",{style:"font-size:14px"},el("strong",{text:MODEL[n].read?"Read this source. Your field note needs it: ":"Source: "}),el("a",{href:SRC[n][1],target:"_blank",rel:"noopener",text:SRC[n][0]}))),
@@ -455,7 +518,7 @@ function classStory(){
     status.textContent=keep.length+" field note"+(keep.length===1?"":"s")+" from "+teams.size+" team"+(teams.size===1?"":"s")+". Updates every 30 seconds.";
     grid.replaceChildren(...STOPS.map(s=>{
       const notes=keep.filter(r=>r.stop===s.n).sort((a,b)=>a.t-b.t);
-      return el("div",{class:"card"},el("div",{class:"eyebrow",text:"Stop "+s.n}),el("h3",{style:"font-size:20px",text:s.name}),
+      return el("div",{class:"card"},el("div",{class:"eyebrow",text:"Location "+LOC[s.n]}),el("h3",{style:"font-size:20px",text:s.name}),
         notes.length?el("div",{style:"display:flex;flex-direction:column;gap:6px"},...notes.map(r=>el("div",{class:"note"},el("b",{text:r.team}),r.note))):el("p",{class:"muted",style:"font-size:14px",text:"No notes yet."}));
     }));
   }
@@ -566,7 +629,7 @@ function renderPond(){
     el("button",{class:"btn",type:"submit",text:"Check in"}),msg);
 
   const starts=el("p",{class:"muted",style:"font-size:14px"});
-  starts.textContent="Starting stops: "+S.teams.map((t,i)=>"Team "+t.id+" → Stop "+startStop(i,S.nTeams)).join(" · ")+". Teams follow the water in order and wrap from 7 back to 1.";
+  starts.textContent="Starting locations: "+S.teams.map((t,i)=>"Team "+t.id+" → Location "+LOC[startStop(i,S.nTeams)]).join(" · ")+". After their first stop, each team gets its own random route. Locations 2, 6 and 9 are detours.";
 
   app.className="wrap wide";
   app.replaceChildren(
@@ -583,7 +646,8 @@ function renderPond(){
         el("details",{class:"card"},el("summary",{text:"How scoring works"}),
           el("p",{style:"font-size:14px",text:"Every fish starts at "+BASE+" cm. A gold code (first try) adds 2 cm, a silver code adds 1. Return order adds 5, 4, 3, 2 and 1 cm for the first five teams back. In the takeover, two fish meet each round. Bigger fish usually win, but not always. Random events teach limiting factors: a hard winter, the pond hitting carrying capacity, and a heron that catches small fish."})),
         el("details",{class:"card"},el("summary",{text:"Preview the stops"}),starts,
-          el("div",{class:"stops"},...STOPS.map(s=>el("a",{href:"#stop-"+s.n,text:s.n+". "+s.name})))))),
+          el("div",{class:"stops"},...STOPS.map(s=>el("a",{href:"#stop-"+s.n,text:s.n+". "+s.name})),...[1,2,3].map(d=>el("a",{href:"#decoy-"+d,text:"Location "+LOCD[d]+": "+DECOYS[d].name}))),
+          el("p",{class:"muted",style:"font-size:14px",text:"Teams that skip their next stop and follow another team lose most of their population. Two wrong answers send a team to a random detour location (Locations 2, 6 and 9) before they can finish that stop. Both can cause a local extinction, followed by a re-release of 2 fish and a silver code at the next stop."})))),
     classStory()
   );
   refresh();
@@ -617,9 +681,11 @@ function renderJournal(){
   const j=loadJ();
   const chart=el("canvas",{class:"scene",style:"height:280px",role:"img","aria-label":"Line chart of your team's goldfish population after each stop"});
   const tb=el("tbody");
-  j.visits.forEach(v=>{const m=MODEL[v.n];tb.append(el("tr",{},el("td",{text:v.n+". "+STOPS[v.n-1].name}),el("td",{class:"num",text:fmt(v.before)}),el("td",{class:"num",text:fmt(v.after)}),el("td",{text:m.kind}),el("td",{text:v.note||"–"})));});
+  const TL=(j.timeline&&j.timeline.length)?j.timeline:j.visits.map(v=>({label:"Stop "+v.n,before:v.before,after:v.after,K:v.K,why:MODEL[v.n].kind}));
+  TL.forEach(p=>{const sm=/^Stop (\d)$/.exec(p.label),v=sm?j.visits.find(x=>x.n===+sm[1]):null;
+    tb.append(el("tr",{},el("td",{text:sm?sm[1]+". "+STOPS[+sm[1]-1].name:p.label}),el("td",{class:"num",text:fmt(p.before)}),el("td",{class:"num",text:fmt(p.after)}),el("td",{text:p.why}),el("td",{text:v&&v.note||"–"})));});
   const copyMsg=el("p",{class:"msg","aria-live":"polite"});
-  const summary=()=>["Goldfish Getaway field log","Released: "+N0+" fish, carrying capacity "+fmt(K0)].concat(j.visits.map(v=>"Stop "+v.n+" ("+STOPS[v.n-1].name+"): "+fmt(v.before)+" → "+fmt(v.after)+". "+MODEL[v.n].kind+" Note: "+(v.note||"none"))).join("\n");
+  const summary=()=>["Goldfish Getaway field log","Released: "+N0+" fish, carrying capacity "+fmt(K0)].concat(TL.map(p=>{const sm=/^Stop (\d)$/.exec(p.label),v=sm?j.visits.find(x=>x.n===+sm[1]):null;return (sm?"Location "+LOC[+sm[1]]+" ("+STOPS[+sm[1]-1].name+")":p.label)+": "+fmt(p.before)+" → "+fmt(p.after)+". "+p.why+(v?" Note: "+(v.note||"none"):"");})).concat(j.extinct?["Local extinctions: "+j.extinct]:[]).join("\n");
   const pre=el("textarea",{id:"logtext",rows:"6",readonly:"",style:"width:100%;background:var(--bg);color:var(--fg);border:2px solid var(--line);border-radius:10px;padding:10px 12px;font:13px/1.5 var(--body)"});pre.value=summary();
   const copyBtn=el("button",{class:"btn",type:"button",text:"Copy field log"});
   copyBtn.addEventListener("click",()=>{const done=()=>{copyMsg.className="msg ok";copyMsg.textContent="Copied. Paste it into your Stop Report.";};
@@ -648,12 +714,12 @@ function renderJournal(){
     if(!chart.isConnected)return;
     const {ctx,W,H}=fitCanvas(chart);
     ctx.fillStyle="#0c2638";ctx.fillRect(0,0,W,H);
-    const ys=[N0].concat(j.visits.map(v=>v.after)), ks=[K0].concat(j.visits.map(v=>v.K));
+    const ys=[N0].concat(TL.map(p=>p.after)), ks=[K0].concat(TL.map(p=>p.K||K0));
     const L=64,R=20,T=20,B=40,maxY=Math.max(...ys,...ks)*1.08||1;
     const X=i=>L+(ys.length>1?i*(W-L-R)/(ys.length-1):(W-L-R)/2), Y=v=>T+(H-T-B)*(1-v/maxY);
     ctx.strokeStyle="#1f4a63";ctx.fillStyle="#a3bfd2";ctx.font="12px Inter, sans-serif";ctx.lineWidth=1;ctx.textAlign="right";
     for(let g=0;g<=4;g++){const v=maxY*g/4,y=Y(v);ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(W-R,y);ctx.stroke();ctx.fillText(fmt(Math.round(v)),L-8,y+4);}
-    ctx.textAlign="center";ys.forEach((_,i)=>ctx.fillText(i===0?"Release":"Stop "+j.visits[i-1].n,X(i),H-14));
+    ctx.textAlign="center";ys.forEach((_,i)=>{const lb=i===0?"Release":TL[i-1].label;ctx.fillText(ys.length>9&&i%2&&i!==ys.length-1?"":lb.replace("Followed the herd","Herd").replace(/^Stop (\d)/,(m0,a)=>"Loc "+LOC[a]).replace(/^The /,""),X(i),H-14);});
     ctx.setLineDash([6,5]);ctx.strokeStyle="#ffcc4d";ctx.lineWidth=2;ctx.beginPath();ks.forEach((k,i)=>{i?ctx.lineTo(X(i),Y(k)):ctx.moveTo(X(i),Y(k));});ctx.stroke();ctx.setLineDash([]);
     ctx.fillStyle="#ffcc4d";ctx.textAlign="left";ctx.fillText("carrying capacity",X(0)+6,Y(ks[0])-6);
     ctx.strokeStyle="#f4893a";ctx.lineWidth=3;ctx.beginPath();ys.forEach((v,i)=>{i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v));});ctx.stroke();
@@ -661,10 +727,47 @@ function renderJournal(){
   });
 }
 
+/* ---------- decoy stations ---------- */
+function renderDecoy(d){
+  stopAnim();const D=DECOYS[d];document.title="Location "+LOCD[d]+": "+D.name+" · Goldfish Getaway";
+  const j=loadJ(),det=j.detour;
+  const header=el("header",{style:"display:flex;flex-direction:column;gap:6px"},
+    el("div",{class:"eyebrow",text:"Goldfish Getaway · Location "+LOCD[d]}),
+    el("h1",{style:"font-size:clamp(34px,6vw,52px)",text:D.name}),el("p",{class:"muted",text:D.place}));
+  app.className="wrap";
+  if(!det||det.done||det.decoy!==d){
+    app.replaceChildren(header,el("div",{class:"card"},el("p",{text:det&&!det.done?"Wrong location. Your fish is lost at "+DECOYS[det.decoy].name+": find the Location "+LOCD[det.decoy]+" sign.":"Teams only come here when their fish takes a wrong turn. Head to your next stop."})));return;
+  }
+  if(det.ev==null){det.ev=Math.floor(Math.random()*D.events.length);const E=D.events[det.ev];det.res=crash(j,D.name,E.f,E.why);saveJ(j);}
+  const E=D.events[det.ev],r=det.res;
+  const scene=el("canvas",{class:"scene",role:"img","aria-label":"Your goldfish struggling at "+D.name});
+  const reveal=el("div",{style:"display:flex;flex-direction:column;gap:10px"});
+  const pick=ans=>{
+    const jj=loadJ();if(jj.detour){jj.detour.done=true;saveJ(jj);}
+    const right=ans===E.dd;
+    reveal.replaceChildren(el("p",{class:"msg "+(right?"ok":"err"),text:right?"Right.":"Not quite."}),P(E.why),
+      el("div",{class:"next"},el("p",{},"Now head back to ",el("strong",{text:"Location "+LOC[det.from]+", "+STOPS[det.from-1].name})," and try its question again.")));
+    btns.forEach(b=>b.disabled=true);
+  };
+  const btns=[el("button",{class:"opt",type:"button",text:"Density-dependent: it got worse because the fish were crowded",onclick:()=>pick(true)}),
+              el("button",{class:"opt",type:"button",text:"Density-independent: it would hit the fish no matter how many there were",onclick:()=>pick(false)})];
+  app.replaceChildren(header,scene,
+    el("div",{class:"card alert"},el("div",{class:"eyebrow",text:"Wrong turn"}),P(E.t),
+      el("p",{style:"font-family:var(--display);font-size:30px"},fmt(r.before)+" → ",el("span",{style:"color:var(--bad)",text:r.extinct?"0 fish":fmt(r.after)+" fish"})),
+      r.extinct?P("Your fish went locally extinct. Then someone dumped 2 more pet goldfish, so your population starts again at 2. Your next code will be silver."):P("Your population survived, but it took a hit.")),
+    el("div",{class:"card"},el("div",{class:"eyebrow",text:"What kind of limit was it?"}),el("div",{class:"opts"},...btns),reveal));
+  const t0=performance.now();
+  const loop=now=>{if(!scene.isConnected)return;const {ctx,W,H}=fitCanvas(scene),t=(now-t0)/1000;
+    waterBg(ctx,W,H,D.water[0],D.water[1],reduce?0:t,.4);drawFish(ctx,W*.5+Math.sin(t*.7)*W*.1,H*.6+Math.sin(t*2)*6,46,Math.cos(t*.7)>=0?1:-1,reduce?0:t,"#c9733a",.75);
+    rafId=requestAnimationFrame(loop);};
+  rafId=requestAnimationFrame(loop);
+}
+
 /* ---------- router ---------- */
 function route(){
   const m=/^#stop-([1-7])$/.exec(location.hash);
-  if(m)renderStop(+m[1]);else if(location.hash==="#journal")renderJournal();else renderPond();
+  const dm=/^#decoy-([1-3])$/.exec(location.hash);
+  if(m)renderStop(+m[1]);else if(dm)renderDecoy(+dm[1]);else if(location.hash==="#journal")renderJournal();else renderPond();
   window.scrollTo(0,0);
 }
 window.addEventListener("hashchange",route);
