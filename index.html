@@ -279,17 +279,21 @@ const FORM_URL="https://docs.google.com/forms/d/e/1FAIpQLSfglZneugprd0YLFrJ5zhX-
 const F_TEAM="entry.1387091121", F_STOP="entry.452297153", F_NOTE="entry.796875095";
 const CSV_URL="https://docs.google.com/spreadsheets/d/e/2PACX-1vRVKKCe-22LwptBRQETHM7U8tw31gHFNZ2sA9x20OHwoBsgpr3PP8kNj_1UWp8fsIupAp6GQ5Zt7v9t/pub?gid=102&single=true&output=csv";
 const TKEY="goldfish-getaway-team";
+const BLOCKS=[1,2,3,4,5,6];
+const BCOLOR={1:"#f4893a",2:"#f2c94c",3:"#4fc3a1",4:"#b58cf0",5:"#f27aa8",6:"#7fb2ff"};
+function blockOf(team){const m=/^Block (\d)/.exec(team||"");return m?+m[1]:0;}
 function getTeam(){try{return localStorage.getItem(TKEY)||"";}catch(e){return "";}}
 function setTeam(v){try{localStorage.setItem(TKEY,v);}catch(e){}}
 function formLink(team,n,note){return FORM_URL+"?usp=pp_url&"+F_TEAM+"="+encodeURIComponent(team)+"&"+F_STOP+"="+n+"&"+F_NOTE+"="+encodeURIComponent(note);}
 function teamSetup(onDone){
+  const blk=el("select",{id:"teamblock"});BLOCKS.forEach(b=>blk.append(el("option",{value:b,text:"Block "+b})));
   const num=el("select",{id:"teamnum"});for(let i=1;i<=7;i++)num.append(el("option",{value:i,text:"Team "+i}));
   const nm=el("input",{id:"teamname",maxlength:"30",placeholder:"Your approved team name",autocomplete:"off"});
   const msg=el("p",{class:"msg","aria-live":"polite"});
-  return el("form",{class:"card",style:"background:var(--panel-2)",onsubmit:e=>{e.preventDefault();const name=nm.value.trim();if(name.length<2){msg.className="msg err";msg.textContent="Type the team name your teacher approved.";return;}const t="Team "+num.value+" · "+name;setTeam(t);onDone(t);}},
+  return el("form",{class:"card",style:"background:var(--panel-2)",onsubmit:e=>{e.preventDefault();const name=nm.value.trim();if(name.length<2){msg.className="msg err";msg.textContent="Type the team name your teacher approved.";return;}const t="Block "+blk.value+" · Team "+num.value+" · "+name;setTeam(t);onDone(t);}},
     el("div",{class:"eyebrow",text:"First, your team"}),
     el("p",{text:"Do this once. This Chromebook will remember it at every stop. No real names."}),
-    el("div",{class:"row"},el("label",{for:"teamnum",text:"Number"}),num),
+    el("div",{class:"row"},el("label",{for:"teamblock",text:"Block"}),blk,el("label",{for:"teamnum",text:"Team"}),num),
     el("div",{style:"display:flex;flex-direction:column;gap:6px"},el("label",{for:"teamname",text:"Team name"}),nm),
     el("button",{class:"btn",type:"submit",text:"Save team"}),msg);
 }
@@ -370,13 +374,13 @@ function renderStop(n){
     app.className="wrap";
     app.replaceChildren(header,el("div",{class:"card alert"},el("div",{class:"eyebrow",text:"Detour first"}),
       el("h2",{style:"font-size:26px",text:"Your fish is lost at "+d.name+"."}),
-      el("p",{text:"Find the Location "+LOCD[j0.detour.decoy]+" sign and scan it. Then come back to Location "+LOC[j0.detour.from]+" to finish."})));
+      el("p",{text:"Find the Location "+LOCD[j0.detour.decoy]+" sign and scan it. "+(j0.detour.from?"Then come back to Location "+LOC[j0.detour.from]+" to finish.":"Then your route continues.")})));
     return;
   }
   const returned=!!(j0.detour&&j0.detour.done&&j0.detour.from===n);
   /* following the herd: scanning a stop that isn't your team's next one */
   let herdCard=null;j0.herd=j0.herd||{};
-  if(!j0.route&&!j0.visits.length){j0.route=makeRoute(n);saveJ(j0);}
+  if(!j0.route&&!j0.visits.length){j0.route=makeRoute(n);j0.surpriseAt=2+Math.floor(Math.random()*4);saveJ(j0);}
   const exp=expectedNext(j0), already=j0.visits.some(x=>x.n===n);
   if(!already&&!returned&&exp&&exp!==n&&!j0.herd[n]){j0.herd[n]=crash(j0,"Followed the herd",0.25,"Crowded in with another school, not enough food: density-dependent.");j0.herd[n].expected=exp;saveJ(j0);}
   if(j0.herd[n]&&!already){const h=j0.herd[n];
@@ -402,7 +406,10 @@ function renderStop(n){
         if(jx.forceSilver||jx.detour){delete jx.forceSilver;if(jx.detour&&jx.detour.from===n)delete jx.detour;saveJ(jx);}
         const nxt=n%7+1, m=MODEL[n];
         const j=loadJ();let v=j.visits.find(x=>x.n===n);
-        if(!v){const res=applyStop(j,n);v={n,before:res.before,after:res.after,K:res.K,note:"",gold};j.visits.push(v);saveJ(j);}
+        if(!v){const res=applyStop(j,n);v={n,before:res.before,after:res.after,K:res.K,note:"",gold};j.visits.push(v);
+          /* one surprise detour per team, at a random point in its route */
+          if(j.surpriseAt&&!j.surpriseDone&&j.visits.length===j.surpriseAt){j.surpriseDone=true;j.detour={from:0,decoy:1+Math.floor(Math.random()*3),done:false,surprise:true};}
+          saveJ(j);}
         const up=v.after>=v.before;
         const popCard=el("div",{class:"card",style:"background:var(--panel-2)"},
           el("div",{class:"eyebrow",text:"Your population"}),
@@ -414,9 +421,12 @@ function renderStop(n){
         ta.value=v.note||"";
         const noteMsg=el("p",{class:"msg","aria-live":"polite"});
         const codeSlot=el("div",{style:"display:flex;flex-direction:column;gap:12px"});
-        const showCode=()=>{const rn=expectedNext(loadJ());codeSlot.replaceChildren(
+        const showCode=()=>{const jc=loadJ(),rn=expectedNext(jc),sur=jc.detour&&jc.detour.surprise&&!jc.detour.done?jc.detour:null;codeSlot.replaceChildren(
           el("div",{class:"code"},el("div",{},el("span",{class:"pill "+(v.gold?"gold":"silver"),text:v.gold?"Gold code · first try":"Silver code"}),el("p",{class:"muted",text:"Write it on your trail card."})),el("b",{text:String(v.gold?s.gold:s.silver)})),
-          rn?el("div",{class:"next"},
+          sur?el("div",{class:"card alert"},el("div",{class:"eyebrow",text:"Surprise event"}),
+            el("h2",{style:"font-size:24px",text:"Before you go on, something sweeps your fish away."}),
+            P("You answered everything right. This isn't a penalty: sometimes chance hits a population no matter what it does. Go to Location "+LOCD[sur.decoy]+" and see what happened. Your route continues after that."))
+          :rn?el("div",{class:"next"},
             el("p",{},el("strong",{text:s.deadly?"Dead end. ":""}),"Your route's next stop: ",el("strong",{text:"Location "+LOC[rn]}),"."),
             el("p",{class:"muted",text:"Every team has a different route. Go where your screen says, not where other teams go."}))
           :el("div",{class:"next"},el("p",{},el("strong",{text:"Route complete. "}),"Open your ",el("a",{href:"#journal",text:"field log"}),", then race back to Base and check in. The first fish back has had the most time to feed.")));};
@@ -492,17 +502,20 @@ function renderStop(n){
 /* ---------- pond (teacher) view ---------- */
 const KEY="goldfish-getaway-v1";
 function freshState(n){return {nTeams:n,teams:Array.from({length:n},(_,i)=>({id:i+1,codes:[],size:BASE,place:null,alive:true,checked:false})),phase:"hunt",log:[],round:0,nextPlace:1};}
-let S;
-try{S=JSON.parse(localStorage.getItem(KEY)||"null");}catch(e){S=null;}
-if(!S||!Array.isArray(S.teams))S=freshState(6);
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
+let STORE,S;
+try{STORE=JSON.parse(localStorage.getItem(KEY)||"null");}catch(e){STORE=null;}
+if(STORE&&Array.isArray(STORE.teams))STORE={cur:1,blocks:{1:STORE}}; /* older single-game save */
+if(!STORE||!STORE.blocks)STORE={cur:1,blocks:{}};
+function useBlock(b){STORE.cur=b;if(!STORE.blocks[b]||!Array.isArray(STORE.blocks[b].teams))STORE.blocks[b]=freshState(6);S=STORE.blocks[b];}
+useBlock(STORE.cur||1);
+function save(){try{localStorage.setItem(KEY,JSON.stringify(STORE));}catch(e){}}
 function startStop(i,n){return Math.round(i*7/n)%7+1;}
 function sizeFor(team){
   const best={};team.codes.forEach(c=>{const m=CODEMAP[c];if(m&&(!best[m.stop]||best[m.stop]<m.pts))best[m.stop]=m.pts;});
   const pts=Object.values(best).reduce((a,b)=>a+b,0);
   return {size:BASE+pts+(team.place?PLACE_BONUS[team.place-1]||0:0),stops:Object.keys(best).length,pts};
 }
-const fishAnim={}; // id -> {x,y,vx,vy,alpha}
+let fishAnim={}; // id -> {x,y,vx,vy,alpha}
 let storyTimer=0;
 function classStory(){
   clearInterval(storyTimer);
@@ -510,16 +523,18 @@ function classStory(){
   const grid=el("div",{class:"story"});
   const range=el("select",{id:"storyrange"},el("option",{value:"2",text:"This class (last 2 hours)"}),el("option",{value:"24",text:"Today"}),el("option",{value:"0",text:"All notes"}));
   try{range.value=localStorage.getItem("gg-story-range")||"2";}catch(e){}
+  const bsel=el("select",{id:"storyblock"},el("option",{value:"0",text:"All blocks"}),...BLOCKS.map(b=>el("option",{value:b,text:"Block "+b})));
+  bsel.value=String(STORE.cur||0);
   let rows=[];
   function draw(){
-    const hrs=+range.value, now=Date.now();
-    const keep=rows.filter(r=>!hrs||!r.t||now-r.t<=hrs*3600e3);
+    const hrs=+range.value, now=Date.now(), bk=+bsel.value;
+    const keep=rows.filter(r=>(!hrs||!r.t||now-r.t<=hrs*3600e3)&&(!bk||blockOf(r.team)===bk));
     const teams=new Set(keep.map(r=>r.team.toLowerCase().replace(/\s+/g," ")));
     status.textContent=keep.length+" field note"+(keep.length===1?"":"s")+" from "+teams.size+" team"+(teams.size===1?"":"s")+". Updates every 30 seconds.";
     grid.replaceChildren(...STOPS.map(s=>{
       const notes=keep.filter(r=>r.stop===s.n).sort((a,b)=>a.t-b.t);
       return el("div",{class:"card"},el("div",{class:"eyebrow",text:"Location "+LOC[s.n]}),el("h3",{style:"font-size:20px",text:s.name}),
-        notes.length?el("div",{style:"display:flex;flex-direction:column;gap:6px"},...notes.map(r=>el("div",{class:"note"},el("b",{text:r.team}),r.note))):el("p",{class:"muted",style:"font-size:14px",text:"No notes yet."}));
+        notes.length?el("div",{style:"display:flex;flex-direction:column;gap:6px"},...notes.map(r=>el("div",{class:"note",style:blockOf(r.team)?"border-left:5px solid "+BCOLOR[blockOf(r.team)]:""},el("b",{text:r.team}),r.note))):el("p",{class:"muted",style:"font-size:14px",text:"No notes yet."}));
     }));
   }
   async function load(){
@@ -531,14 +546,51 @@ function classStory(){
       draw();
     }catch(e){status.textContent="Couldn't reach the class story sheet. Check the internet connection; the game still works without it.";}
   }
+  bsel.addEventListener("change",draw);
   range.addEventListener("change",()=>{try{localStorage.setItem("gg-story-range",range.value);}catch(e){}draw();});
   load();storyTimer=setInterval(()=>{if(grid.isConnected)load();else clearInterval(storyTimer);},30000);
   return el("section",{class:"card",style:"margin-top:8px"},
     el("div",{class:"eyebrow",text:"The class story"}),
     el("h2",{style:"font-size:30px",text:"One fish, told by the whole class"}),
-    el("div",{class:"row"},el("label",{for:"storyrange",text:"Show"}),range,el("button",{class:"btn ghost",type:"button",text:"Refresh now",onclick:load})),
+    el("div",{class:"row"},el("label",{for:"storyrange",text:"Show"}),range,bsel,el("button",{class:"btn ghost",type:"button",text:"Refresh now",onclick:load})),
     status,grid,
     el("p",{style:"font-size:16px"},el("strong",{text:"Closing question: "}),"Could growing food indoors have prevented any of these stops? Which ones, and what would it cost?"));
+}
+/* Block Battle: every block's results stay on this computer; block champions meet in a final pond */
+function blockStats(b){const g=STORE.blocks[b];if(!g||!g.teams)return null;const ck=g.teams.filter(t=>t.checked);if(!ck.length)return null;
+  const champ=g.phase==="done"?g.teams.find(t=>t.alive):null;
+  return {b,teams:ck.length,biomass:ck.reduce((a,t)=>a+sizeFor(t).size,0),stops:ck.reduce((a,t)=>a+sizeFor(t).stops,0),champ:champ?{id:champ.id,size:champ.size}:null};}
+let battleDraw=()=>{};
+function blockBattle(){
+  const box=el("section",{class:"card",style:"margin-top:8px"});
+  function draw(){
+    const st=BLOCKS.map(blockStats).filter(Boolean).sort((a,b)=>b.biomass/b.teams-a.biomass/a.teams);
+    const F=STORE.final;
+    const rows=st.map((x,i)=>el("tr",{},el("td",{},el("span",{style:"display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:8px;vertical-align:-2px;background:"+BCOLOR[x.b]}),"Block "+x.b),
+      el("td",{class:"num",text:(x.biomass/x.teams).toFixed(1)+" cm"}),el("td",{class:"num",text:x.stops+"/"+(x.teams*7)}),
+      el("td",{text:x.champ?"Team "+x.champ.id+" · "+x.champ.size.toFixed(1)+" cm":"takeover not finished"})));
+    const champs=st.filter(x=>x.champ);
+    const fbtn=el("button",{class:"btn",type:"button",text:!F?"Start the champions' final":(F.done?"Final complete":"Next final round")});
+    fbtn.disabled=(!F&&champs.length<2)||(F&&F.done);
+    const reset=el("button",{class:"btn ghost",type:"button",text:"Clear the final",onclick:()=>{delete STORE.final;save();draw();}});reset.hidden=!F;
+    fbtn.onclick=()=>{
+      if(!STORE.final){STORE.final={fish:champs.map(x=>({b:x.b,id:x.champ.id,size:x.champ.size,alive:true})),log:["The block champions are released into one pond: "+champs.map(x=>"Block "+x.b).join(", ")+"."],done:false};}
+      else{const al=STORE.final.fish.filter(f=>f.alive);const a=al[Math.floor(Math.random()*al.length)],o=al.filter(f=>f!==a),c=o[Math.floor(Math.random()*o.length)];
+        const pa=a.size*a.size/(a.size*a.size+c.size*c.size);const [w,l]=Math.random()<pa?[a,c]:[c,a];
+        w.size=Math.min(40,w.size+l.size*.25);l.alive=false;
+        STORE.final.log.push("Block "+w.b+"'s fish ("+w.size.toFixed(1)+" cm) outcompetes Block "+l.b+"'s for food."+(w.size-l.size*.25<l.size?" An upset!":""));
+        if(STORE.final.fish.filter(f=>f.alive).length<=1){STORE.final.done=true;STORE.final.log.push("Block "+w.b+" wins the Block Battle. Survival of the fittest, with a little luck.");}}
+      save();draw();};
+    box.replaceChildren(
+      el("div",{class:"eyebrow",text:"Block Battle · every class, all week"}),
+      el("h2",{style:"font-size:30px",text:"Which block's fish is the fittest?"}),
+      st.length?el("table",{},el("thead",{},el("tr",{},el("th",{text:"Block"}),el("th",{class:"num",text:"Avg fish size"}),el("th",{class:"num",text:"Stops cleared"}),el("th",{text:"Champion"}))),el("tbody",{},...rows))
+        :el("p",{class:"muted",text:"No block has checked in yet. Results from each block stay saved on this computer, so the board fills up as the week goes on."}),
+      el("p",{class:"muted",style:"font-size:14px",text:"Ranked by average fish size, so a block with 4 teams can beat a block with 7. When at least two blocks have a champion, release the champions into one pond."}),
+      el("div",{class:"row"},fbtn,reset),
+      F?el("div",{class:"log"},...F.log.slice().reverse().map((t,i)=>el("div",{class:i===0&&F.done?"ev":"",text:t}))):el("span",{}));
+  }
+  battleDraw=draw;draw();return box;
 }
 function renderPond(){
   stopAnim();document.title="Goldfish Getaway";
@@ -552,8 +604,11 @@ function renderPond(){
   const logBox=el("div",{class:"log","aria-live":"polite"});
   const goBtn=el("button",{class:"btn",type:"button",text:"Start the takeover"});
   const resetBtn=el("button",{class:"btn ghost",type:"button",text:"Reset game"});
-  const confirmRow=el("div",{class:"row",hidden:""},el("span",{text:"Clear all teams and codes?"}),el("button",{class:"btn ghost",type:"button",text:"Yes, reset",onclick:()=>{S=freshState(+nSel.value);save();renderPond();}}),el("button",{class:"btn ghost",type:"button",text:"Cancel",onclick:()=>{confirmRow.hidden=true;}}));
+  const confirmRow=el("div",{class:"row",hidden:""},el("span",{text:"Clear all teams and codes?"}),el("button",{class:"btn ghost",type:"button",text:"Yes, reset",onclick:()=>{S=STORE.blocks[STORE.cur]=freshState(+nSel.value);save();renderPond();}}),el("button",{class:"btn ghost",type:"button",text:"Cancel",onclick:()=>{confirmRow.hidden=true;}}));
   const banner=el("div",{});
+  const bPick=el("select",{id:"pondblock"},...BLOCKS.map(b=>el("option",{value:b,text:"Block "+b})));
+  bPick.value=String(STORE.cur);
+  bPick.addEventListener("change",()=>{useBlock(+bPick.value);fishAnim={};save();renderPond();});
 
   function refresh(){
     tbody.replaceChildren();
@@ -568,13 +623,14 @@ function renderPond(){
     goBtn.disabled=(S.phase==="hunt"&&ready<2)||S.phase==="done";
     if(S.phase==="done"){
       const w=S.teams.find(t=>t.alive);
-      banner.replaceChildren(el("div",{class:"banner"},el("h2",{text:"Team "+(w?w.id:"?")+"'s goldfish took over the pond."}),el("p",{text:"It grew to "+(w?w.size.toFixed(1):"?")+" cm."})),
+      banner.replaceChildren(el("div",{class:"banner"},el("h2",{text:"Block "+STORE.cur+", Team "+(w?w.id:"?")+": your goldfish took over the pond. It's this block's champion in the Block Battle."}),el("p",{text:"It grew to "+(w?w.size.toFixed(1):"?")+" cm."})),
         el("div",{class:"card"},el("div",{class:"eyebrow",text:"Debrief"}),el("ol",{class:"deb"},
           el("li",{text:"Which events removed fish? Sort them into density-dependent and density-independent."}),
           el("li",{text:"Was coming back first a guarantee? Why did luck matter?"}),
           el("li",{text:"Sketch the winning population over time. J-curve or S-curve? What would its carrying capacity be in a real lake?"}),
           el("li",{text:"Big question: if this pond were an aquaponics tank growing food, how many fish could it hold?"}))));
     }else banner.replaceChildren();
+    battleDraw();
   }
   function ordinal(p){return p+(["th","st","nd","rd"][(p%100-20)%10]||["th","st","nd","rd"][p%100]||"th")+" back";}
   function addLog(text,ev){S.log.push({text,ev:!!ev});}
@@ -589,7 +645,7 @@ function renderPond(){
     t.codes=nums.filter(c=>CODEMAP[c]);
     const r=sizeFor(t);t.size=r.size;
     msg.className="msg ok";
-    msg.textContent="Team "+id+" is "+ordinal(t.place)+": "+r.stops+" stops, "+t.size+" cm."+(bad.length?" Not valid: "+bad.join(", ")+".":"");
+    msg.textContent="Team "+id+" is "+ordinal(t.place)+": "+r.stops+(r.stops===1?" stop, ":" stops, ")+t.size+" cm."+(bad.length?" Not valid: "+bad.join(", ")+".":"");
     addLog("Team "+id+" checks in "+ordinal(t.place)+" at "+t.size+" cm.");
     codesIn.value="";save();refresh();
   }
@@ -621,7 +677,7 @@ function renderPond(){
 
   goBtn.addEventListener("click",round);
   resetBtn.addEventListener("click",()=>{confirmRow.hidden=false;});
-  nSel.addEventListener("change",()=>{if(S.phase==="hunt"&&!S.teams.some(t=>t.checked)){S=freshState(+nSel.value);save();renderPond();}else{msg.className="msg err";msg.textContent="Reset the game to change the number of teams.";nSel.value=S.nTeams;}});
+  nSel.addEventListener("change",()=>{if(S.phase==="hunt"&&!S.teams.some(t=>t.checked)){S=STORE.blocks[STORE.cur]=freshState(+nSel.value);save();renderPond();}else{msg.className="msg err";msg.textContent="Reset the game to change the number of teams.";nSel.value=S.nTeams;}});
   const form=el("form",{class:"card",onsubmit:(e)=>{e.preventDefault();checkIn();}},
     el("div",{class:"eyebrow",text:"Check in at base"}),
     el("div",{class:"row"},el("label",{for:"team",text:"Team"}),teamSel),
@@ -635,7 +691,9 @@ function renderPond(){
   app.replaceChildren(
     el("header",{style:"display:flex;flex-direction:column;gap:6px"},
       el("div",{class:"eyebrow",text:"Goldfish Getaway · base station"}),
-      el("h1",{style:"font-size:clamp(34px,5vw,56px)",text:"The Pond"}),
+      el("div",{class:"row",style:"align-items:center"},el("span",{style:"width:22px;height:22px;border-radius:50%;background:"+BCOLOR[STORE.cur],"aria-hidden":"true"}),
+        el("h1",{style:"font-size:clamp(34px,5vw,56px)",text:"The Pond · Block "+STORE.cur}),
+        el("label",{for:"pondblock",text:"Class"}),bPick),
       el("p",{class:"muted",text:"Teams scan the QR code at each stop, answer a question, and collect a code. Back here, their codes and return order decide how big their goldfish is. Then the takeover begins."})),
     el("div",{class:"pondgrid"},
       el("div",{style:"display:flex;flex-direction:column;gap:14px;min-width:0"},pond,banner,
@@ -648,6 +706,7 @@ function renderPond(){
         el("details",{class:"card"},el("summary",{text:"Preview the stops"}),starts,
           el("div",{class:"stops"},...STOPS.map(s=>el("a",{href:"#stop-"+s.n,text:s.n+". "+s.name})),...[1,2,3].map(d=>el("a",{href:"#decoy-"+d,text:"Location "+LOCD[d]+": "+DECOYS[d].name}))),
           el("p",{class:"muted",style:"font-size:14px",text:"Teams that skip their next stop and follow another team lose most of their population. Two wrong answers send a team to a random detour location (Locations 2, 6 and 9) before they can finish that stop. Both can cause a local extinction, followed by a re-release of 2 fish and a silver code at the next stop."})))),
+    blockBattle(),
     classStory()
   );
   refresh();
@@ -666,7 +725,7 @@ function renderPond(){
       if(f.alpha<.02)return;
       if(!reduce){f.x+=f.vx/60;if(f.x<.08||f.x>.92)f.vx*=-1;}
       const y=(f.y+Math.sin(t*.8+f.ph)*.04)*H, x=f.x*W, len=Math.max(18,tm.size*scale);
-      drawFish(ctx,x,y,len,f.vx>=0?1:-1,reduce?0:t+f.ph,"#f4893a",f.alpha);
+      drawFish(ctx,x,y,len,f.vx>=0?1:-1,reduce?0:t+f.ph,BCOLOR[STORE.cur]||"#f4893a",f.alpha);
       ctx.globalAlpha=f.alpha;ctx.fillStyle="#e8f3fa";ctx.font="700 "+Math.max(13,W/60)+"px Inter, sans-serif";ctx.textAlign="center";
       ctx.fillText("Team "+tm.id+(tm.checked?" · "+tm.size.toFixed(0)+" cm":""),x,y-len*.32-8);ctx.globalAlpha=1;
     });
@@ -736,9 +795,9 @@ function renderDecoy(d){
     el("h1",{style:"font-size:clamp(34px,6vw,52px)",text:D.name}),el("p",{class:"muted",text:D.place}));
   app.className="wrap";
   if(!det||det.done||det.decoy!==d){
-    app.replaceChildren(header,el("div",{class:"card"},el("p",{text:det&&!det.done?"Wrong location. Your fish is lost at "+DECOYS[det.decoy].name+": find the Location "+LOCD[det.decoy]+" sign.":"Teams only come here when their fish takes a wrong turn. Head to your next stop."})));return;
+    app.replaceChildren(header,el("div",{class:"card"},el("p",{text:det&&!det.done?"Wrong location. Your fish is lost at "+DECOYS[det.decoy].name+": find the Location "+LOCD[det.decoy]+" sign.":"Nothing has swept your fish here. Head to the next location on your screen."})));return;
   }
-  if(det.ev==null){det.ev=Math.floor(Math.random()*D.events.length);const E=D.events[det.ev];det.res=crash(j,D.name,E.f,E.why);saveJ(j);}
+  if(det.ev==null){det.ev=Math.floor(Math.random()*D.events.length);const E=D.events[det.ev];det.res=crash(j,D.name,E.f,E.why);if(det.surprise)delete j.forceSilver;saveJ(j);}
   const E=D.events[det.ev],r=det.res;
   const scene=el("canvas",{class:"scene",role:"img","aria-label":"Your goldfish struggling at "+D.name});
   const reveal=el("div",{style:"display:flex;flex-direction:column;gap:10px"});
@@ -746,15 +805,15 @@ function renderDecoy(d){
     const jj=loadJ();if(jj.detour){jj.detour.done=true;saveJ(jj);}
     const right=ans===E.dd;
     reveal.replaceChildren(el("p",{class:"msg "+(right?"ok":"err"),text:right?"Right.":"Not quite."}),P(E.why),
-      el("div",{class:"next"},el("p",{},"Now head back to ",el("strong",{text:"Location "+LOC[det.from]+", "+STOPS[det.from-1].name})," and try its question again.")));
+      (det.from?el("div",{class:"next"},el("p",{},"Now head back to ",el("strong",{text:"Location "+LOC[det.from]})," and try its question again.")):el("div",{class:"next"},el("p",{},"You survived the surprise. Continue your route: ",el("strong",{text:expectedNext(loadJ())?"Location "+LOC[expectedNext(loadJ())]:"Base"}),"."))));
     btns.forEach(b=>b.disabled=true);
   };
   const btns=[el("button",{class:"opt",type:"button",text:"Density-dependent: it got worse because the fish were crowded",onclick:()=>pick(true)}),
               el("button",{class:"opt",type:"button",text:"Density-independent: it would hit the fish no matter how many there were",onclick:()=>pick(false)})];
   app.replaceChildren(header,scene,
-    el("div",{class:"card alert"},el("div",{class:"eyebrow",text:"Wrong turn"}),P(E.t),
+    el("div",{class:"card alert"},el("div",{class:"eyebrow",text:det.surprise?"Surprise event":"Wrong turn"}),P(E.t),
       el("p",{style:"font-family:var(--display);font-size:30px"},fmt(r.before)+" → ",el("span",{style:"color:var(--bad)",text:r.extinct?"0 fish":fmt(r.after)+" fish"})),
-      r.extinct?P("Your fish went locally extinct. Then someone dumped 2 more pet goldfish, so your population starts again at 2. Your next code will be silver."):P("Your population survived, but it took a hit.")),
+      r.extinct?P("Your fish went locally extinct. Then someone dumped 2 more pet goldfish, so your population starts again at 2."+(det.surprise?" Bad luck, not a mistake: your codes stay gold.":" Your next code will be silver.")):P("Your population survived, but it took a hit.")),
     el("div",{class:"card"},el("div",{class:"eyebrow",text:"What kind of limit was it?"}),el("div",{class:"opts"},...btns),reveal));
   const t0=performance.now();
   const loop=now=>{if(!scene.isConnected)return;const {ctx,W,H}=fitCanvas(scene),t=(now-t0)/1000;
