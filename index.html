@@ -368,6 +368,17 @@ const GUEST_K=100;
 const isGuest=t=>/^Guest/.test(t||"");
 function loadJ(){try{const j=JSON.parse(localStorage.getItem(JKEY)||"null");if(j&&Array.isArray(j.visits))return j;}catch(e){}return {visits:[],N:N0,K:K0};}
 function saveJ(j){try{localStorage.setItem(JKEY,JSON.stringify(j));}catch(e){}}
+/* DATA TO THE TEACHER'S SHEET: one row per finished stop, sent quietly in the background to the Goldfish Getaway Field Notes form. Rows that fail (no network) wait in an outbox and go with the next row. */
+const LOGURL="https://docs.google.com/forms/d/e/1FAIpQLSfglZneugprd0YLFrJ5zhX-gptmWd0QJ9GMIE-jGu9hU-1xtw/formResponse";
+const LOGF={team:"entry.1387091121",stop:"entry.452297153",note:"entry.796875095",data:"entry.368185238"}, OUTBOX="gg-outbox";
+function sendRow(row){let q=[];try{q=JSON.parse(localStorage.getItem(OUTBOX)||"[]");}catch(e){}q.push(row);q=q.slice(-30);
+try{localStorage.setItem(OUTBOX,"[]");}catch(e){}
+const left=[];Promise.all(q.map(r=>{const fd=new URLSearchParams();for(const k in LOGF)fd.append(LOGF[k],r[k]||"-");
+return fetch(LOGURL,{method:"POST",mode:"no-cors",credentials:"include",body:fd}).catch(()=>{left.push(r);});})).then(()=>{if(!left.length)return;
+try{const cur=JSON.parse(localStorage.getItem(OUTBOX)||"[]");localStorage.setItem(OUTBOX,JSON.stringify(left.concat(cur).slice(-30)));}catch(e){}});}
+function logStop(j,v,s,tries){try{const step=j.visits.length;
+const note=(j.guest?"Guest":"Class")+" | step "+step+" of 7 | Location "+LOC[v.n]+" "+s.name+" | "+(v.gold?"gold":"silver")+(tries?" ("+tries+" wrong)":"")+" | fish "+v.before+" -> "+v.after+" | K "+v.K+(step>=7?" | FINISHED":"");
+sendRow({team:getTeam()||"(no team)",stop:String(LOC[v.n]),note,data:teamQRText("")});}catch(e){}}
 function applyStop(j,n){const m=MODEL[n],before=j.N;if(m.k)j.K=Math.round(j.K*m.k);/* growth slows as the population nears carrying capacity (Beverton-Holt), so curves bend into an S; r below 1 is a crash */
 j.N=m.r<1?Math.max(2,Math.round(before*m.r)):Math.max(1,Math.round(m.r*before/(1+(m.r-1)*before/j.K)));addPoint(j,"Stop "+n,before,j.N,m.kind);return {before,after:j.N,K:j.K};}
 function addPoint(j,label,before,after,why){(j.timeline=j.timeline||[]).push({label,before,after,K:j.K,why});}
@@ -574,7 +585,7 @@ if(!getTeam()&&!j0.visits.length&&!getTimer()){app.className="wrap";app.replaceC
         if(!v){const res=applyStop(j,n);v={n,before:res.before,after:res.after,K:res.K,note:"",gold,code:gold?s.gold:s.silver};j.visits.push(v);
           /* one surprise detour per team, at a random point in its route */
           if(j.surpriseAt&&!j.surpriseDone&&j.visits.length===j.surpriseAt){j.surpriseDone=true;j.detour={from:0,decoy:1+Math.floor(Math.random()*3),done:false,surprise:true};}
-          saveJ(j);}
+          saveJ(j);logStop(j,v,s,tries);}
         const up=v.after>=v.before;
         const popCard=el("div",{class:"card",style:"background:var(--panel-2)"},
           el("div",{class:"eyebrow",text:"Your population"}),
