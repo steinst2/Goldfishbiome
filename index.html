@@ -186,13 +186,13 @@ const BASE=5, PLACE_BONUS=[5,4,3,2,1,0,0];
 
 /* population model: r = growth multiplier at this stop, k = change to carrying capacity */
 const MODEL={
- 1:{r:20,line:"Nutrient-rich water and warm shallows: your fish spawn.",kind:"No limit yet. Food and space are plentiful.",note:"Your tank's nitrite climbed as waste built up. Would that happen in a bay this size? Use one number from your tank data."},
- 2:{r:10,read:true,line:"Your fish grow too big for pike and bass to eat.",kind:"A density-dependent limit (predation) is gone.",note:"Read the Smithsonian source. What did scientists learn by tracking 19 goldfish, and how could that help people remove them?"},
- 3:{r:3,k:2,line:"The canal opens a whole new watershed to spread into.",kind:"More habitat raises the carrying capacity.",note:"Should the canal be closed to stop invaders? Name one thing people would lose if it were."},
- 4:{r:0.1,read:true,line:"Low oxygen and salt kill most of the fish that drift in.",kind:"A density-independent limit (abiotic).",note:"Read the NOAA source. How big was the 2026 dead zone, and why was it smaller than predicted? Is a storm density-dependent or density-independent?"},
- 5:{r:5,line:"Your fish outcompete the native fish for food.",kind:"Competition: a density-dependent factor.",note:"Who loses when your fish wins the competition? How could scientists find out?"},
- 6:{r:1,k:0.5,line:"The lake shrinks, so there is less room and food.",kind:"The carrying capacity drops.",note:"The habitat lost space. Did your tank ever get crowded or dirty? What did your fish do?"},
- 7:{r:0.05,line:"Salt over 100 g/L kills almost every fish.",kind:"A density-independent limit (abiotic).",note:"Big question: could growing food a different way, like indoors, have saved the Aral Sea? Explain."}
+ 1:{r:30,line:"Nutrient-rich water and warm shallows: your fish spawn.",kind:"No limit yet. Food and space are plentiful.",note:"Your tank's nitrite climbed as waste built up. Would that happen in a bay this size? Use one number from your tank data."},
+ 2:{r:20,read:true,line:"Your fish grow too big for pike and bass to eat.",kind:"A density-dependent limit (predation) is gone.",note:"Read the Smithsonian source. What did scientists learn by tracking 19 goldfish, and how could that help people remove them?"},
+ 3:{r:10,k:2,line:"The canal opens a whole new watershed to spread into.",kind:"More habitat raises the carrying capacity.",note:"Should the canal be closed to stop invaders? Name one thing people would lose if it were."},
+ 4:{r:0.3,read:true,line:"Low oxygen and salt kill most of the fish that drift in.",kind:"A density-independent limit (abiotic).",note:"Read the NOAA source. How big was the 2026 dead zone, and why was it smaller than predicted? Is a storm density-dependent or density-independent?"},
+ 5:{r:15,line:"Your fish outcompete the native fish for food.",kind:"Competition: a density-dependent factor.",note:"Who loses when your fish wins the competition? How could scientists find out?"},
+ 6:{r:5,k:0.5,line:"The lake shrinks, so there is less room and food.",kind:"The carrying capacity drops.",note:"The habitat lost space. Did your tank ever get crowded or dirty? What did your fish do?"},
+ 7:{r:0.2,line:"Salt over 100 g/L kills almost every fish.",kind:"A density-independent limit (abiotic).",note:"Big question: could growing food a different way, like indoors, have saved the Aral Sea? Explain."}
 };
 const SRC={
  1:["NOAA: Comparing Saginaw Bay and Western Lake Erie for harmful algal blooms","https://coastalscience.noaa.gov/news/comparing-saginaw-bay-and-western-lake-erie-for-harmful-algal-blooms/"],
@@ -363,12 +363,13 @@ function teamSetup(onDone){
     el("button",{class:"btn",type:"submit",text:"Save team"}),msg);
 }
 function parseCSV(t){const rows=[];let row=[],f="",q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++;}else q=false;}else f+=c;}else if(c==='"')q=true;else if(c===","){row.push(f);f="";}else if(c==="\n"){row.push(f);rows.push(row);row=[];f="";}else if(c!=="\r")f+=c;}if(f.length||row.length){row.push(f);rows.push(row);}return rows;}
-const N0=2, K0=20000, JKEY="goldfish-getaway-log";
-const GUEST_K=2000;
+const N0=2, K0=1000, JKEY="goldfish-getaway-log";
+const GUEST_K=100;
 const isGuest=t=>/^Guest/.test(t||"");
 function loadJ(){try{const j=JSON.parse(localStorage.getItem(JKEY)||"null");if(j&&Array.isArray(j.visits))return j;}catch(e){}return {visits:[],N:N0,K:K0};}
 function saveJ(j){try{localStorage.setItem(JKEY,JSON.stringify(j));}catch(e){}}
-function applyStop(j,n){const m=MODEL[n],before=j.N;if(m.k)j.K=Math.round(j.K*m.k);j.N=Math.max(1,Math.min(Math.round(before*m.r),j.K));addPoint(j,"Stop "+n,before,j.N,m.kind);return {before,after:j.N,K:j.K};}
+function applyStop(j,n){const m=MODEL[n],before=j.N;if(m.k)j.K=Math.round(j.K*m.k);/* growth slows as the population nears carrying capacity (Beverton-Holt), so curves bend into an S; r below 1 is a crash */
+j.N=m.r<1?Math.max(2,Math.round(before*m.r)):Math.max(1,Math.round(m.r*before/(1+(m.r-1)*before/j.K)));addPoint(j,"Stop "+n,before,j.N,m.kind);return {before,after:j.N,K:j.K};}
 function addPoint(j,label,before,after,why){(j.timeline=j.timeline||[]).push({label,before,after,K:j.K,why});}
 /* a crash from following the herd or a decoy event; below 2 fish = local extinction, then 2 more pets get dumped */
 function crash(j,label,factor,why){
@@ -425,8 +426,40 @@ function tickClock(){
 setInterval(tickClock,1000);
 function timeUpCard(){return el("div",{class:"card alert"},el("div",{class:"eyebrow",text:"Time's up"}),el("h2",{style:"font-size:26px",text:"Your fish ran out of time to explore."}),
   P("Head back to Base now with your trail card. Every code you already collected still counts."));}
+/* ---------- in-game scanner: opens the camera without leaving this tab ---------- */
+let scanStream=null;
+function stopScan(){try{if(scanStream)scanStream.getTracks().forEach(t=>t.stop());}catch(e){}scanStream=null;const o=document.getElementById("gg-scan");if(o)o.remove();}
+function scanButton(label){return el("button",{class:"btn",type:"button",text:label||"Scan the next sign",onclick:()=>openScanner()});}
+async function openScanner(){
+stopScan();
+const msg=el("p",{style:"margin:0;color:#e8f3fa;text-align:center;font-size:16px",text:"Hold the QR code on the sign up to the camera."});
+const video=el("video",{playsinline:"",muted:"",autoplay:"",style:"width:100%;max-height:60vh;border-radius:14px;background:#000;object-fit:cover"});
+const box=el("div",{id:"gg-scan",role:"dialog","aria-label":"Scan a sign",style:"position:fixed;inset:0;z-index:60;background:rgba(6,24,38,.96);display:flex;align-items:center;justify-content:center;padding:20px"},
+el("div",{style:"width:min(560px,100%);display:flex;flex-direction:column;gap:14px"},video,msg,el("button",{class:"btn ghost",type:"button",text:"Cancel",onclick:stopScan})));
+document.body.append(box);
+try{scanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"},audio:false});}catch(e){msg.textContent="The camera didn't open. Allow the camera, or scan with the Camera app instead.";return;}
+if(!document.getElementById("gg-scan")){stopScan();return;}
+video.muted=true;video.srcObject=scanStream;video.play().catch(()=>{});
+let detect=null;
+if("BarcodeDetector" in window){try{const bd=new BarcodeDetector({formats:["qr_code"]});detect=async()=>{const r=await bd.detect(video);return r[0]&&r[0].rawValue;};}catch(e){}}
+if(!detect){try{if(!window.jsQR)await new Promise((ok,bad)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js";s.onload=ok;s.onerror=bad;document.head.append(s);});
+const cv=document.createElement("canvas"),cx=cv.getContext("2d",{willReadFrequently:true});
+detect=async()=>{const w=video.videoWidth,h=video.videoHeight;if(!w)return null;cv.width=w;cv.height=h;cx.drawImage(video,0,0,w,h);const r=window.jsQR(cx.getImageData(0,0,w,h).data,w,h);return r&&r.data;};}
+catch(e){msg.textContent="The scanner couldn't load. Scan with the Camera app instead.";return;}}
+const tick=async()=>{if(!document.getElementById("gg-scan"))return;let txt=null;try{txt=await detect();}catch(e){}
+if(txt){const m=/Goldfishbiome\/?#(stop-[1-7]|decoy-[1-3]|start(?:-\d-\d+)?|guest|journal)\s*$/i.exec(txt);
+if(m){stopScan();if(location.hash==="#"+m[1])route();else location.hash="#"+m[1];return;}
+msg.textContent="That isn't a Goldfish Getaway sign. Try again.";}
+setTimeout(tick,250);};
+tick();}
+/* running trail card: every code this team has earned, plus its fish right now */
+function scoreCard(){const j=loadJ();if(!j.visits||!j.visits.length)return null;
+return el("div",{class:"card",style:"background:var(--panel-2);gap:8px"},
+el("div",{class:"eyebrow",text:"Trail card · "+j.visits.length+" of 7 stops"}),
+el("div",{style:"display:flex;flex-wrap:wrap;gap:6px"},...j.visits.map(v=>el("span",{class:"pill "+(v.gold?"gold":"silver"),style:"font-size:13px;letter-spacing:.02em",text:"Loc "+LOC[v.n]+": "+(v.code!=null?v.code:"see paper card")}))),
+el("p",{class:"muted",style:"font-size:14px;margin:0"},"Your fish now: ",el("strong",{text:fmt(j.N)}),", carrying capacity "+fmt(j.K)+". ",el("a",{href:"#journal",text:"See your graphs"})));}
 function hintFor(loc){const h=HINTS[loc];if(!h)return null;const b=el("button",{class:"term",type:"button",text:"Can't find Location "+loc+"? Tap for a hint"});const out=el("span",{});
-  b.addEventListener("click",()=>{out.replaceChildren(el("strong",{text:"Hint: "}),h);b.remove();});return el("p",{class:"muted",style:"font-size:15px"},b,out);}
+  b.addEventListener("click",()=>{out.replaceChildren(el("strong",{text:"Hint: "}),h);b.remove();});return el("div",{style:"display:flex;flex-direction:column;gap:10px;align-items:flex-start"},scanButton("Scan the Location "+loc+" sign"),el("p",{class:"muted",style:"font-size:15px;margin:0"},b,out));}
 /* each team gets its own random route, fixed at its first scan */
 function makeRoute(start){const rest=[1,2,3,4,5,6,7].filter(x=>x!==start);for(let i=rest.length-1;i>0;i--){const k=Math.floor(Math.random()*(i+1));[rest[i],rest[k]]=[rest[k],rest[i]];}return [start].concat(rest);}
 function expectedNext(j){if(!j.visits.length)return j.route?j.route[0]:null;const seen=new Set(j.visits.map(v=>v.n));
@@ -476,7 +509,7 @@ if(n){renderStop(n);window.scrollTo(0,0);}
 else app.replaceChildren(el("header",{style:"display:flex;flex-direction:column;gap:6px"},el("div",{class:"eyebrow",text:"Goldfish Getaway · Guest"}),el("h1",{style:"font-size:clamp(34px,6vw,52px)",text:"Ready, set, swim"})),
 el("div",{class:"next"},el("p",{},"Playing as ",el("strong",{text:team}),". Your first stop: ",el("strong",{text:"Location "+LOC[first]}),"."),hintFor(LOC[first])));}},
 el("div",{class:"eyebrow",text:"Just visiting? Play as a guest"}),
-P("No time limit and no form to send. The catch: guest fish start in a much smaller habitat. It can only hold "+fmt(GUEST_K)+" fish, a tenth of what a class team gets."),
+P("No time limit. The catch: guest fish start in a much smaller habitat. It can only hold "+fmt(GUEST_K)+" fish, a tenth of what a class team gets."),
 el("div",{style:"display:flex;flex-direction:column;gap:6px"},el("label",{for:"gname",text:"Nickname"}),nm),
 el("button",{class:"btn",type:"submit",text:"Play as a guest"}),msg));
 }
@@ -538,7 +571,7 @@ if(!getTeam()&&!j0.visits.length&&!getTimer()){app.className="wrap";app.replaceC
         if(jx.forceSilver||jx.detour){delete jx.forceSilver;if(jx.detour&&jx.detour.from===n)delete jx.detour;saveJ(jx);}
         const nxt=n%7+1, m=MODEL[n];
         const j=loadJ();let v=j.visits.find(x=>x.n===n);
-        if(!v){const res=applyStop(j,n);v={n,before:res.before,after:res.after,K:res.K,note:"",gold};j.visits.push(v);
+        if(!v){const res=applyStop(j,n);v={n,before:res.before,after:res.after,K:res.K,note:"",gold,code:gold?s.gold:s.silver};j.visits.push(v);
           /* one surprise detour per team, at a random point in its route */
           if(j.surpriseAt&&!j.surpriseDone&&j.visits.length===j.surpriseAt){j.surpriseDone=true;j.detour={from:0,decoy:1+Math.floor(Math.random()*3),done:false,surprise:true};}
           saveJ(j);}
@@ -553,7 +586,7 @@ if(!getTeam()&&!j0.visits.length&&!getTimer()){app.className="wrap";app.replaceC
         ta.value=v.note||"";
         const noteMsg=el("p",{class:"msg","aria-live":"polite"});
         const codeSlot=el("div",{style:"display:flex;flex-direction:column;gap:12px"});
-        const showCode=()=>{const jc=loadJ(),rn=expectedNext(jc),sur=jc.detour&&jc.detour.surprise&&!jc.detour.done?jc.detour:null;codeSlot.replaceChildren(
+        const showCode=()=>{setTimeout(()=>{const sc=scoreCard();if(sc&&codeSlot.isConnected)codeSlot.append(sc);},0);const jc=loadJ(),rn=expectedNext(jc),sur=jc.detour&&jc.detour.surprise&&!jc.detour.done?jc.detour:null;codeSlot.replaceChildren(
           el("div",{class:"code"},el("div",{},el("span",{class:"pill "+(v.gold?"gold":"silver"),text:v.gold?"Gold code · first try":"Silver code"}),el("p",{class:"muted",text:"Write it on your trail card."})),el("b",{text:String(v.gold?s.gold:s.silver)})),
           sur?el("div",{class:"card alert"},el("div",{class:"eyebrow",text:"Surprise event"}),
             el("h2",{style:"font-size:24px",text:"Before you go on, something sweeps your fish away."}),
@@ -585,12 +618,9 @@ if(isGuest(team)){sendSlot.replaceChildren(el("p",{class:"muted",style:"font-siz
           P(s.why),
           popCard,
           renderWeb(n),
-          el("div",{class:"card",style:"background:var(--panel-2)"},
-            el("div",{class:"eyebrow",text:"Field note · unlocks your code"}),
-            el("label",{for:"note",style:"font-size:16px;font-weight:500"},...linkify(m.note)),ta,saveBtn,noteMsg,sendSlot),
-          codeSlot
+                    codeSlot
         );
-        if(v.note){offerSend();}
+        showCode();
       }else{
         tries++;b.classList.add("wrong");b.disabled=true;
         if(tries>=2){
@@ -607,11 +637,11 @@ if(isGuest(team)){sendSlot.replaceChildren(el("p",{class:"muted",style:"font-siz
   app.className="wrap";
   app.replaceChildren(
     header,
-    ...(herdCard?[herdCard]:[]),
+    ...(herdCard?[herdCard]:[]),...[scoreCard()].filter(Boolean),
     ...(returned?[el("div",{class:"card",style:"background:var(--panel-2)"},el("div",{class:"eyebrow",text:"Back from your detour"}),el("p",{text:"Try the question again. A right answer now earns a silver code."}))]:[]),
     scene,
     el("div",{class:"card"},el("div",{class:"eyebrow",text:"Where your fish is"}),P(s.story),
-      el("p",{style:"font-size:14px"},el("strong",{text:MODEL[n].read?"Read this source. Your field note needs it: ":"Source: "}),el("a",{href:SRC[n][1],target:"_blank",rel:"noopener",text:SRC[n][0]}))),
+      el("p",{style:"font-size:14px"},el("strong",{text:MODEL[n].read?"Read this source: ":"Source: "}),el("a",{href:SRC[n][1],target:"_blank",rel:"noopener",text:SRC[n][0]}))),
     sourceCard(n),
     el("div",{class:"card"},el("div",{class:"eyebrow",text:"Survive this stop"}),el("h2",{style:"font-size:22px"},...linkify(s.q)),optWrap,fb,result),
     el("p",{class:"muted",style:"font-size:13px",text:"Tap any underlined word for its meaning."})
@@ -873,8 +903,7 @@ function renderPond(){
         el("details",{class:"card"},el("summary",{text:"Preview the stops"}),starts,
           el("div",{class:"stops"},...STOPS.map(s=>el("a",{href:"#stop-"+s.n,text:s.n+". "+s.name})),...[1,2,3].map(d=>el("a",{href:"#decoy-"+d,text:"Location "+LOCD[d]+": "+DECOYS[d].name}))),
           el("p",{class:"muted",style:"font-size:14px",text:"Teams that skip their next stop and follow another team lose most of their population. Two wrong answers send a team to a random detour location (Locations 2, 6 and 9) before they can finish that stop. Both can cause a local extinction, followed by a re-release of 2 fish and a silver code at the next stop."})))),
-    blockBattle(),
-    classStory()
+    blockBattle()
   );
   refresh();
 
@@ -905,13 +934,14 @@ function renderPond(){
 function renderJournal(){
   stopAnim();document.title="Field log · Goldfish Getaway";
   const j=loadJ();
-  const chart=el("canvas",{class:"scene",style:"height:280px",role:"img","aria-label":"Line chart of your team's goldfish population after each stop"});
+  const chartK=el("canvas",{class:"scene",style:"height:220px",role:"img","aria-label":"Step chart of your habitat's carrying capacity after each step"});
+const chart=el("canvas",{class:"scene",style:"height:300px",role:"img","aria-label":"Line chart of your team's goldfish population after each step, with crashes marked"});
   const tb=el("tbody");
   const TL=(j.timeline&&j.timeline.length)?j.timeline:j.visits.map(v=>({label:"Stop "+v.n,before:v.before,after:v.after,K:v.K,why:MODEL[v.n].kind}));
   TL.forEach(p=>{const sm=/^Stop (\d)$/.exec(p.label),v=sm?j.visits.find(x=>x.n===+sm[1]):null;
-    tb.append(el("tr",{},el("td",{text:sm?sm[1]+". "+STOPS[+sm[1]-1].name:p.label}),el("td",{class:"num",text:fmt(p.before)}),el("td",{class:"num",text:fmt(p.after)}),el("td",{text:p.why}),el("td",{text:v&&v.note||"–"})));});
+    tb.append(el("tr",{},el("td",{text:sm?sm[1]+". "+STOPS[+sm[1]-1].name:p.label}),el("td",{class:"num",text:fmt(p.before)}),el("td",{class:"num",text:fmt(p.after)}),el("td",{text:p.why})));});
   const copyMsg=el("p",{class:"msg","aria-live":"polite"});
-  const summary=()=>["Goldfish Getaway field log","Released: "+N0+" fish, carrying capacity "+fmt(j.K0||K0)].concat(TL.map(p=>{const sm=/^Stop (\d)$/.exec(p.label),v=sm?j.visits.find(x=>x.n===+sm[1]):null;return (sm?"Location "+LOC[+sm[1]]+" ("+STOPS[+sm[1]-1].name+")":p.label)+": "+fmt(p.before)+" → "+fmt(p.after)+". "+p.why+(v?" Note: "+(v.note||"none"):"");})).concat(j.extinct?["Local extinctions: "+j.extinct]:[]).join("\n");
+  const summary=()=>["Goldfish Getaway field log","Released: "+N0+" fish, carrying capacity "+fmt(j.K0||K0)].concat(TL.map(p=>{const sm=/^Stop (\d)$/.exec(p.label),v=sm?j.visits.find(x=>x.n===+sm[1]):null;return (sm?"Location "+LOC[+sm[1]]+" ("+STOPS[+sm[1]-1].name+")":p.label)+": "+fmt(p.before)+" → "+fmt(p.after)+". "+p.why;})).concat(j.extinct?["Local extinctions: "+j.extinct]:[]).join("\n");
   const pre=el("textarea",{id:"logtext",rows:"6",readonly:"",style:"width:100%;background:var(--bg);color:var(--fg);border:2px solid var(--line);border-radius:10px;padding:10px 12px;font:13px/1.5 var(--body)"});pre.value=summary();
   const copyBtn=el("button",{class:"btn",type:"button",text:"Copy field log"});
   copyBtn.addEventListener("click",()=>{const done=()=>{copyMsg.className="msg ok";copyMsg.textContent="Copied. Paste it into your Stop Report.";};
@@ -925,32 +955,42 @@ function renderJournal(){
       el("div",{class:"eyebrow",text:"Goldfish Getaway · field log"}),
       el("h1",{style:"font-size:clamp(34px,6vw,52px)",text:"Your population, stop by stop"}),
       el("p",{class:"muted",text:j.visits.length?j.visits.length+" of 7 stops logged on this Chromebook. Every team followed the same rules from a different starting point, so every curve is different.":"No stops logged yet. Scan a stop's QR code to start."})),
-    chart,
+    el("div",{class:"card"},el("div",{class:"eyebrow",text:"Graph 1 · Carrying capacity"}),P("How many fish your habitat can hold. It changes when the habitat grows or shrinks."),chartK),
+el("div",{class:"card"},el("div",{class:"eyebrow",text:"Graph 2 · Population"}),P("Your fish after every step. The dashed line is carrying capacity. Red dots are crashes."),chart),
     el("div",{class:"card"},el("div",{class:"eyebrow",text:"Make sense of your curve"}),el("ol",{class:"deb"},
-      el("li",{text:"Is your curve a J, an S, or something else? Where did it bend, and why?"}),
-      el("li",{text:"Point to one density-dependent and one density-independent factor on your graph."}),
+      el("li",{text:"Graph 2: where does your curve look like a J (fast growth, far below the limit)? Where does it bend into an S (leveling off at the dashed line)?"}),
+      el("li",{text:"Graph 1: where did carrying capacity change, and what changed the habitat? What happened to your population right after?"}),
       el("li",{text:"Another team started somewhere else. Why does their curve look different under the same rules?"}),
       el("li",{text:"Which stop does your tank data best explain? That's your evidence for Benchmark 2."}),
       el("li",{text:"Critique the model: our growth numbers were made up to show the pattern. Name one thing real goldfish do that this model leaves out."}))),
     el("div",{class:"card",style:"overflow-x:auto"},el("div",{class:"eyebrow",text:"Your stops"}),
-      el("table",{},el("thead",{},el("tr",{},el("th",{text:"Stop"}),el("th",{class:"num",text:"Before"}),el("th",{class:"num",text:"After"}),el("th",{text:"What shaped it"}),el("th",{text:"Your note"}))),tb)),
+      el("table",{},el("thead",{},el("tr",{},el("th",{text:"Stop"}),el("th",{class:"num",text:"Before"}),el("th",{class:"num",text:"After"}),el("th",{text:"What shaped it"}))),tb)),
     el("div",{class:"card"},el("label",{for:"logtext",text:"Everything above, as text"}),pre,el("div",{class:"row"},copyBtn,el("button",{class:"btn ghost",type:"button",text:"Erase log",onclick:()=>{clearRow.hidden=false;}})),clearRow,copyMsg)
   );
   requestAnimationFrame(()=>{
-    if(!chart.isConnected)return;
-    const {ctx,W,H}=fitCanvas(chart);
-    ctx.fillStyle="#0c2638";ctx.fillRect(0,0,W,H);
-    const ys=[N0].concat(TL.map(p=>p.after)), ks=[j.K0||K0].concat(TL.map(p=>p.K||K0));
-    const L=64,R=20,T=20,B=40,maxY=Math.max(...ys,...ks)*1.08||1;
-    const X=i=>L+(ys.length>1?i*(W-L-R)/(ys.length-1):(W-L-R)/2), Y=v=>T+(H-T-B)*(1-v/maxY);
-    ctx.strokeStyle="#1f4a63";ctx.fillStyle="#a3bfd2";ctx.font="12px Inter, sans-serif";ctx.lineWidth=1;ctx.textAlign="right";
-    for(let g=0;g<=4;g++){const v=maxY*g/4,y=Y(v);ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(W-R,y);ctx.stroke();ctx.fillText(fmt(Math.round(v)),L-8,y+4);}
-    ctx.textAlign="center";ys.forEach((_,i)=>{const lb=i===0?"Release":TL[i-1].label;ctx.fillText(ys.length>9&&i%2&&i!==ys.length-1?"":lb.replace("Followed the herd","Herd").replace(/^Stop (\d)/,(m0,a)=>"Loc "+LOC[a]).replace(/^The /,""),X(i),H-14);});
-    ctx.setLineDash([6,5]);ctx.strokeStyle="#ffcc4d";ctx.lineWidth=2;ctx.beginPath();ks.forEach((k,i)=>{i?ctx.lineTo(X(i),Y(k)):ctx.moveTo(X(i),Y(k));});ctx.stroke();ctx.setLineDash([]);
-    ctx.fillStyle="#ffcc4d";ctx.textAlign="left";ctx.fillText("carrying capacity",X(0)+6,Y(ks[0])-6);
-    ctx.strokeStyle="#f4893a";ctx.lineWidth=3;ctx.beginPath();ys.forEach((v,i)=>{i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v));});ctx.stroke();
-    ctx.fillStyle="#f4893a";ys.forEach((v,i)=>{ctx.beginPath();ctx.arc(X(i),Y(v),i===ys.length-1?6:4,0,Math.PI*2);ctx.fill();});
-  });
+if(!chart.isConnected)return;
+const ys=[N0].concat(TL.map(p=>p.after)), ks=[j.K0||K0].concat(TL.map(p=>p.K||j.K0||K0));
+const crashAt=[false].concat(TL.map(p=>p.after<p.before&&!/^Re-release/.test(p.label)));
+const labels=["Release"].concat(TL.map(p=>p.label.replace("Followed the herd","Herd").replace(/^Stop (\d)/,(m0,a)=>"Loc "+LOC[a]).replace(/^The /,"")));
+const plot=(cv,maxV)=>{const {ctx,W,H}=fitCanvas(cv);ctx.fillStyle="#0c2638";ctx.fillRect(0,0,W,H);
+const L=64,R=20,T=26,B=40,raw=Math.max(maxV,1)/4,p10=Math.pow(10,Math.floor(Math.log10(raw))),stp=[1,2,2.5,5,10].map(x=>x*p10).find(x=>x>=raw),maxY=Math.ceil(Math.max(maxV,1)*1.1/stp)*stp;
+const X=i=>L+(ys.length>1?i*(W-L-R)/(ys.length-1):(W-L-R)/2),Y=v=>T+(H-T-B)*(1-v/maxY);
+ctx.strokeStyle="#1f4a63";ctx.fillStyle="#a3bfd2";ctx.font="12px Inter, sans-serif";ctx.lineWidth=1;ctx.textAlign="right";
+for(let v=0;v<=maxY+1e-9;v+=stp){const y=Y(v);ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(W-R,y);ctx.stroke();ctx.fillText(fmt(Math.round(v)),L-8,y+4);}
+ctx.textAlign="center";labels.forEach((lb,i)=>{if(ys.length>9&&i%2&&i!==ys.length-1)return;ctx.fillText(lb,X(i),H-14);});
+return {ctx,X,Y,W};};
+const stepLine=(ctx,X,Y)=>{ctx.beginPath();ks.forEach((k,i)=>{if(!i)ctx.moveTo(X(i),Y(k));else{ctx.lineTo(X(i),Y(ks[i-1]));ctx.lineTo(X(i),Y(k));}});ctx.stroke();};
+{const {ctx,X,Y,W}=plot(chartK,Math.max(...ks));
+ctx.strokeStyle="#ffcc4d";ctx.lineWidth=3;stepLine(ctx,X,Y);
+ctx.fillStyle="#ffcc4d";ctx.font="600 12px Inter, sans-serif";ctx.textAlign="left";ctx.fillText("Starts at "+fmt(ks[0])+" fish",X(0)+6,Y(ks[0])-8);
+ks.forEach((k,i)=>{if(i&&k!==ks[i-1]){ctx.textAlign=X(i)>W-90?"right":"center";ctx.fillText((k>ks[i-1]?"up to ":"down to ")+fmt(k),X(i)-(X(i)>W-90?6:0),Y(k)-8);}});}
+{const {ctx,X,Y}=plot(chart,Math.max(...ys,...ks));
+ctx.setLineDash([6,5]);ctx.strokeStyle="#ffcc4d";ctx.lineWidth=2;stepLine(ctx,X,Y);ctx.setLineDash([]);
+ctx.fillStyle="#ffcc4d";ctx.font="12px Inter, sans-serif";ctx.textAlign="left";ctx.fillText("carrying capacity",X(0)+6,Y(ks[0])-6);
+ctx.strokeStyle="#f4893a";ctx.lineWidth=3;ctx.beginPath();ys.forEach((v,i)=>{i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v));});ctx.stroke();
+ys.forEach((v,i)=>{ctx.fillStyle=crashAt[i]?"#ff8a80":"#f4893a";ctx.beginPath();ctx.arc(X(i),Y(v),crashAt[i]?7:4,0,Math.PI*2);ctx.fill();
+if(crashAt[i]){ctx.font="600 11px Inter, sans-serif";ctx.textAlign="center";ctx.fillText("crash",X(i),Y(v)-12);}});}
+});
 }
 
 /* ---------- decoy stations ---------- */
@@ -973,7 +1013,7 @@ function renderDecoy(d){
     const jj=loadJ();if(jj.detour){jj.detour.done=true;saveJ(jj);}
     const right=ans===E.dd;
     reveal.replaceChildren(el("p",{class:"msg "+(right?"ok":"err"),text:right?"Right.":"Not quite."}),P(E.why),
-      (det.from?el("div",{class:"next"},el("p",{},"Now head back to ",el("strong",{text:"Location "+LOC[det.from]})," and try its question again.")):el("div",{class:"next"},el("p",{},"You survived the surprise. Continue your route: ",el("strong",{text:expectedNext(loadJ())?"Location "+LOC[expectedNext(loadJ())]:"Base"}),"."),expectedNext(loadJ())?hintFor(LOC[expectedNext(loadJ())]):null)));
+      (det.from?el("div",{class:"next"},el("p",{},"Now head back to ",el("strong",{text:"Location "+LOC[det.from]})," and try its question again."),scanButton("Scan the Location "+LOC[det.from]+" sign")):el("div",{class:"next"},el("p",{},"You survived the surprise. Continue your route: ",el("strong",{text:expectedNext(loadJ())?"Location "+LOC[expectedNext(loadJ())]:"Base"}),"."),expectedNext(loadJ())?hintFor(LOC[expectedNext(loadJ())]):null)));
     btns.forEach(b=>b.disabled=true);
   };
   const btns=[el("button",{class:"opt",type:"button",text:"Density-dependent: it got worse because the fish were crowded",onclick:()=>pick(true)}),
@@ -1019,7 +1059,7 @@ function renderStart(block,endSec){
           el("p",{class:"muted",text:"Your timer is running at the top of the screen. It stays there on every page."})),
         el("div",{class:"next"},el("p",{},"Your first stop: ",el("strong",{text:"Location "+LOC[first]}),"."),hintFor(LOC[first])),
         el("div",{class:"card"},el("div",{class:"eyebrow",text:"Remember"}),el("ol",{class:"deb"},
-          el("li",{text:"Scan the sign at each location. Read, answer, write your field note, send it, then write your code on your trail card."}),
+          el("li",{text:"Scan the sign at each location. Read the story, answer the question, then write your code on your trail card."}),
           el("li",{text:"Go where your screen says. Every team has its own route, and following another team costs your fish."}),
           el("li",{text:"When time runs out, come straight back to Base."}))));
     }},
