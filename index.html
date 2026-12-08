@@ -430,9 +430,9 @@ function timeUpCard(){return el("div",{class:"card alert"},el("div",{class:"eyeb
 let scanStream=null;
 function stopScan(){try{if(scanStream)scanStream.getTracks().forEach(t=>t.stop());}catch(e){}scanStream=null;const o=document.getElementById("gg-scan");if(o)o.remove();}
 function scanButton(label){return el("button",{class:"btn",type:"button",text:label||"Scan the next sign",onclick:()=>openScanner()});}
-async function openScanner(){
+async function openScanner(onText){
 stopScan();
-const msg=el("p",{style:"margin:0;color:#e8f3fa;text-align:center;font-size:16px",text:"Hold the QR code on the sign up to the camera."});
+const msg=el("p",{style:"margin:0;color:#e8f3fa;text-align:center;font-size:16px",text:onText?"Hold the team's check-in code up to the camera.":"Hold the QR code on the sign up to the camera."});
 const video=el("video",{playsinline:"",muted:"",autoplay:"",style:"width:100%;max-height:60vh;border-radius:14px;background:#000;object-fit:cover"});
 const box=el("div",{id:"gg-scan",role:"dialog","aria-label":"Scan a sign",style:"position:fixed;inset:0;z-index:60;background:rgba(6,24,38,.96);display:flex;align-items:center;justify-content:center;padding:20px"},
 el("div",{style:"width:min(560px,100%);display:flex;flex-direction:column;gap:14px"},video,msg,el("button",{class:"btn ghost",type:"button",text:"Cancel",onclick:stopScan})));
@@ -447,7 +447,7 @@ const cv=document.createElement("canvas"),cx=cv.getContext("2d",{willReadFrequen
 detect=async()=>{const w=video.videoWidth,h=video.videoHeight;if(!w)return null;cv.width=w;cv.height=h;cx.drawImage(video,0,0,w,h);const r=window.jsQR(cx.getImageData(0,0,w,h).data,w,h);return r&&r.data;};}
 catch(e){msg.textContent="The scanner couldn't load. Scan with the Camera app instead.";return;}}
 const tick=async()=>{if(!document.getElementById("gg-scan"))return;let txt=null;try{txt=await detect();}catch(e){}
-if(txt){const m=/Goldfishbiome\/?#(stop-[1-7]|decoy-[1-3]|start(?:-\d-\d+)?|guest|journal)\s*$/i.exec(txt);
+if(txt&&onText){const r=onText(txt);if(r===true){stopScan();return;}msg.textContent=r||"That isn't a team check-in code.";}else if(txt){const m=/Goldfishbiome\/?#(stop-[1-7]|decoy-[1-3]|start(?:-\d-\d+)?|guest|journal)\s*$/i.exec(txt);
 if(m){stopScan();if(location.hash==="#"+m[1])route();else location.hash="#"+m[1];return;}
 msg.textContent="That isn't a Goldfish Getaway sign. Try again.";}
 setTimeout(tick,250);};
@@ -663,6 +663,31 @@ if(isGuest(team)){sendSlot.replaceChildren(el("p",{class:"muted",style:"font-siz
   rafId=requestAnimationFrame(loop);
 }
 
+/* ---------- check-in code: a team's codes, curve and note in one QR, read by the pond's webcam ---------- */
+const CHK_TAG="GG1";
+const ascii=t=>String(t||"").normalize("NFKD").replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/\u00b7/g,"-").replace(/[^\x20-\x7e]/g,"");
+
+function tlTag(p){const sm=/^Stop (\d)$/.exec(p.label);return sm?"L"+LOC[+sm[1]]:(/^Followed/.test(p.label)?"H":(/^Re-release/.test(p.label)?"R":"D"));}
+function teamQRText(note){const j=loadJ(),team=ascii(getTeam()).replace(/[|]/g,"/");
+const codes=j.visits.map(v=>v.code).filter(c=>c!=null).join(",");
+const TL=(j.timeline&&j.timeline.length)?j.timeline:j.visits.map(v=>({label:"Stop "+v.n,after:v.after,K:v.K}));
+const pts=TL.map(p=>tlTag(p)+":"+p.after+":"+(p.K||j.K0||K0)).join(";");
+const body=[CHK_TAG,team,codes,(j.K0||K0)+";"+pts,ascii((note||"").replace(/[|\n\r]/g," ")).slice(0,240)].join("|");
+return body+"|"+chk(body);}
+function parseTeamQR(txt){const parts=(txt||"").split("|");if(parts[0]!==CHK_TAG||parts.length!==6)return null;
+if(chk(parts.slice(0,5).join("|"))!==parts[5])return {bad:true};
+const m=/^Block (\d) - Team (\d) - (.*)$/.exec(parts[1]);const seg=parts[3].split(";");
+return {team:parts[1],block:m?+m[1]:0,id:m?+m[2]:0,name:m?m[3]:parts[1],codes:parts[2]?parts[2].split(",").map(Number):[],k0:+seg[0],
+pts:seg.slice(1).filter(Boolean).map(x=>{const q=x.split(":");return {l:q[0],after:+q[1],K:+q[2]};}),note:parts[4]||""};}
+function checkinCard(){const j=loadJ(),team=getTeam();
+if(!j.visits.length||!team||isGuest(team))return el("span",{});
+const ta=el("textarea",{id:"ciNote",rows:"3",maxlength:"240",placeholder:"Optional: what happened to your fish, and why?",style:"width:100%;background:var(--bg);color:var(--fg);border:2px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;resize:vertical"});
+const box=el("div",{style:"display:flex;flex-direction:column;align-items:center;gap:8px"});
+const make=()=>{const q=qrcode(0,"L");q.addData(teamQRText(ta.value.trim()));q.make();const d=el("div",{style:"background:#fff;padding:12px;border-radius:12px;width:min(360px,100%)"});d.innerHTML=q.createSvgTag({cellSize:6,margin:2,scalable:true});
+box.replaceChildren(d,el("p",{class:"muted",style:"font-size:15px;text-align:center;margin:0",text:"Hold this up to the camera at Base."}));};
+return el("div",{class:"card"},el("div",{class:"eyebrow",text:"Check in at Base"}),
+P("Back at Base? Add a note for the big screen if you want, then show your check-in code to the camera. It sends your codes, your curve and your note."),
+el("label",{for:"ciNote",text:"Note for the big screen (optional)"}),ta,el("button",{class:"btn",type:"button",text:"Make our check-in code",onclick:make}),box);}
 /* ---------- pond (teacher) view ---------- */
 const KEY="goldfish-getaway-v1";
 function freshState(n){return {nTeams:n,teams:Array.from({length:n},(_,i)=>({id:i+1,codes:[],size:BASE,place:null,alive:true,checked:false})),phase:"hunt",log:[],round:0,nextPlace:1};}
@@ -771,6 +796,34 @@ function renderPond(){
   const resetBtn=el("button",{class:"btn ghost",type:"button",text:"Reset game"});
   const confirmRow=el("div",{class:"row",hidden:""},el("span",{text:"Clear all teams and codes?"}),el("button",{class:"btn ghost",type:"button",text:"Yes, reset",onclick:()=>{S=STORE.blocks[STORE.cur]=freshState(+nSel.value);save();renderPond();}}),el("button",{class:"btn ghost",type:"button",text:"Cancel",onclick:()=>{confirmRow.hidden=true;}}));
   const banner=el("div",{});
+const curvesBox=el("section",{class:"card",style:"margin-top:8px"});
+const TCOL=["#f4893a","#5cd39a","#7fb2ff","#ffcc4d","#f27aa8","#b58cf0","#4fc3a1"];
+function drawCurves(){const C=S.curves||{};const ids=Object.keys(C).map(Number).sort((a,b)=>a-b);
+if(!ids.length){curvesBox.replaceChildren(el("div",{class:"eyebrow",text:"Every team's curve"}),el("p",{class:"muted",text:"Scan a team's check-in code and its population curve appears here, on top of the others."}));return;}
+const cv=el("canvas",{class:"scene",style:"height:360px",role:"img","aria-label":"Every checked-in team's population curve on one graph"});
+const legend=el("div",{style:"display:flex;flex-wrap:wrap;gap:14px;font-size:15px"},...ids.map(id=>el("span",{},el("span",{style:"display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:6px;vertical-align:-2px;background:"+TCOL[(id-1)%7]}),"Team "+id+" · "+C[id].name)));
+const notes=ids.filter(id=>C[id].note).map(id=>el("div",{style:"border-left:5px solid "+TCOL[(id-1)%7]+";padding:8px 12px;background:var(--panel-2);border-radius:8px;font-size:16px"},el("b",{text:"Team "+id+": "}),C[id].note));
+curvesBox.replaceChildren(el("div",{class:"eyebrow",text:"Every team's curve"}),el("h2",{style:"font-size:30px",text:"Same rules, different routes"}),legend,cv,
+P("Solid lines are each team's fish. Dashed lines are its carrying capacity. Which curves look like a J? Which bend into an S? Where did crashes happen?"),...notes);
+requestAnimationFrame(()=>{if(!cv.isConnected)return;const {ctx,W,H}=fitCanvas(cv);ctx.fillStyle="#0c2638";ctx.fillRect(0,0,W,H);
+const series=ids.map(id=>({id,ys:[N0].concat(C[id].pts.map(p=>p.after)),ks:[C[id].k0].concat(C[id].pts.map(p=>p.K))}));
+const n=Math.max(...series.map(s=>s.ys.length)),maxV=Math.max(1,...series.flatMap(s=>s.ys.concat(s.ks)));
+const raw=maxV/4,p10=Math.pow(10,Math.floor(Math.log10(raw))),stp=[1,2,2.5,5,10].map(x=>x*p10).find(x=>x>=raw),maxY=Math.ceil(maxV*1.1/stp)*stp;
+const L=64,R=20,T=20,B=36,X=i=>L+(n>1?i*(W-L-R)/(n-1):(W-L-R)/2),Y=v=>T+(H-T-B)*(1-v/maxY);
+ctx.strokeStyle="#1f4a63";ctx.fillStyle="#a3bfd2";ctx.font="12px Inter, sans-serif";ctx.lineWidth=1;ctx.textAlign="right";
+for(let v=0;v<=maxY+1e-9;v+=stp){const y=Y(v);ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(W-R,y);ctx.stroke();ctx.fillText(fmt(Math.round(v)),L-8,y+4);}
+ctx.textAlign="center";for(let i=0;i<n;i++){if(n>12&&i%2)continue;ctx.fillText(i?"Step "+i:"Release",X(i),H-12);}
+series.forEach(s=>{const col=TCOL[(s.id-1)%7];ctx.strokeStyle=col;ctx.globalAlpha=.5;ctx.setLineDash([5,5]);ctx.lineWidth=1.5;ctx.beginPath();
+s.ks.forEach((k,i)=>{if(!i)ctx.moveTo(X(i),Y(k));else{ctx.lineTo(X(i),Y(s.ks[i-1]));ctx.lineTo(X(i),Y(k));}});ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;
+ctx.lineWidth=3;ctx.beginPath();s.ys.forEach((v,i)=>{i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v));});ctx.stroke();ctx.fillStyle=col;s.ys.forEach((v,i)=>{ctx.beginPath();ctx.arc(X(i),Y(v),3.5,0,Math.PI*2);ctx.fill();});});});}
+function scanCheckIn(txt){const r=parseTeamQR(txt);if(!r)return "That isn't a team check-in code.";if(r.bad)return "That code was changed. Ask the team to make a new one.";
+if(r.block!==STORE.cur)return "That's a Block "+r.block+" team. Switch the Class menu to Block "+r.block+" first.";
+const t=S.teams.find(x=>x.id===r.id);if(!t)return "Team "+r.id+" isn't in this pond. Set the number of teams first.";
+S.curves=S.curves||{};S.curves[r.id]={name:r.name,k0:r.k0,pts:r.pts,note:r.note};
+teamSel.value=String(r.id);codesIn.value=r.codes.join(" ");
+if(r.codes.length&&S.phase==="hunt")checkIn();else{save();refresh();msg.className="msg ok";msg.textContent="Got Team "+r.id+"'s curve"+(r.note?" and note":"")+".";}
+return true;}
+
   const bPick=el("select",{id:"pondblock"},...BLOCKS.map(b=>el("option",{value:b,text:"Block "+b})));
   bPick.value=String(STORE.cur);
   bPick.addEventListener("change",()=>{useBlock(+bPick.value);fishAnim={};save();renderPond();});
@@ -795,7 +848,7 @@ function renderPond(){
           el("li",{text:"Sketch the winning population over time. J-curve or S-curve? What would its carrying capacity be in a real lake?"}),
           el("li",{text:"Big question: if this pond were an aquaponics tank growing food, how many fish could it hold?"}))));
     }else banner.replaceChildren();
-    battleDraw();
+    battleDraw();drawCurves();
   }
   function ordinal(p){return p+(["th","st","nd","rd"][(p%100-20)%10]||["th","st","nd","rd"][p%100]||"th")+" back";}
   function addLog(text,ev){S.log.push({text,ev:!!ev});}
@@ -879,7 +932,7 @@ function renderPond(){
     el("div",{class:"eyebrow",text:"Check in at base"}),
     el("div",{class:"row"},el("label",{for:"team",text:"Team"}),teamSel),
     el("div",{style:"display:flex;flex-direction:column;gap:6px"},el("label",{for:"codes",text:"Codes from the trail card"}),codesIn),
-    el("button",{class:"btn",type:"submit",text:"Check in"}),msg);
+    el("button",{class:"btn",type:"submit",text:"Check in"}),el("button",{class:"btn ghost",type:"button",text:"Scan a team's check-in code",onclick:()=>openScanner(scanCheckIn)}),msg);
 
   const starts=el("p",{class:"muted",style:"font-size:14px"});
   starts.textContent="Block "+STORE.cur+" starting locations (set by the start code): "+S.teams.map(t=>"Team "+t.id+" → Location "+LOC[startStopFor(t.id,STORE.cur)]).join(" · ")+". After their first stop, each team gets its own random route. Locations 2, 6 and 9 are detours. Students can tap for a hint about where their next sign hangs; edit the HINTS list near the top of index.html if you move a sign.";
@@ -903,6 +956,7 @@ function renderPond(){
         el("details",{class:"card"},el("summary",{text:"Preview the stops"}),starts,
           el("div",{class:"stops"},...STOPS.map(s=>el("a",{href:"#stop-"+s.n,text:s.n+". "+s.name})),...[1,2,3].map(d=>el("a",{href:"#decoy-"+d,text:"Location "+LOCD[d]+": "+DECOYS[d].name}))),
           el("p",{class:"muted",style:"font-size:14px",text:"Teams that skip their next stop and follow another team lose most of their population. Two wrong answers send a team to a random detour location (Locations 2, 6 and 9) before they can finish that stop. Both can cause a local extinction, followed by a re-release of 2 fish and a silver code at the next stop."})))),
+    curvesBox,
     blockBattle()
   );
   refresh();
@@ -957,7 +1011,8 @@ const chart=el("canvas",{class:"scene",style:"height:300px",role:"img","aria-lab
       el("p",{class:"muted",text:j.visits.length?j.visits.length+" of 7 stops logged on this Chromebook. Every team followed the same rules from a different starting point, so every curve is different.":"No stops logged yet. Scan a stop's QR code to start."})),
     el("div",{class:"card"},el("div",{class:"eyebrow",text:"Graph 1 · Carrying capacity"}),P("How many fish your habitat can hold. It changes when the habitat grows or shrinks."),chartK),
 el("div",{class:"card"},el("div",{class:"eyebrow",text:"Graph 2 · Population"}),P("Your fish after every step. The dashed line is carrying capacity. Red dots are crashes."),chart),
-    el("div",{class:"card"},el("div",{class:"eyebrow",text:"Make sense of your curve"}),el("ol",{class:"deb"},
+    checkinCard(),
+el("div",{class:"card"},el("div",{class:"eyebrow",text:"Make sense of your curve"}),el("ol",{class:"deb"},
       el("li",{text:"Graph 2: where does your curve look like a J (fast growth, far below the limit)? Where does it bend into an S (leveling off at the dashed line)?"}),
       el("li",{text:"Graph 1: where did carrying capacity change, and what changed the habitat? What happened to your population right after?"}),
       el("li",{text:"Another team started somewhere else. Why does their curve look different under the same rules?"}),
